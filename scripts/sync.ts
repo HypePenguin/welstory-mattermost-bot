@@ -1,24 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { parseEnv } from "node:util";
 import { seoulDate, type LunchMenu } from "../src/menu.ts";
-import { connectWelstory, prepareLunchLookup } from "../src/welstory.ts";
-
-const repository = "HypePenguin/welstory-mattermost-bot";
-const gh = process.argv[2] || "gh";
+import { prepareLunchLookup } from "../src/welstory.ts";
+import { checkLogin, gh, record, repository } from "./local.ts";
 
 async function sync() {
-  const settings = parseEnv(readFileSync(new URL("../.env", import.meta.url), "utf8"));
-  const restaurantId = settings.WELSTORY_RESTAURANT_ID?.trim();
-  if (!restaurantId || !settings.WELSTORY_ID?.trim() || !settings.WELSTORY_PW) {
-    throw new Error(".env의 웰스토리 계정 및 식당 설정을 확인하세요.");
-  }
-  const info = JSON.parse(execFileSync(gh, ["api", `repos/${repository}`], { encoding: "utf8" }));
+  const cli = process.argv[2] || gh;
+  const info = JSON.parse(execFileSync(cli, ["api", `repos/${repository}`], { encoding: "utf8", timeout: 20000 }));
   if (!info.private || info.id !== 1519280508) {
     throw new Error("비공개 저장소 정보가 일치하지 않습니다.");
   }
 
-  const client = await connectWelstory(settings.WELSTORY_ID.trim(), settings.WELSTORY_PW);
+  const {client, restaurant} = await checkLogin();
+  if (!restaurant) throw new Error("웰스토리 즐겨찾기에서 식당을 확인하세요.");
+  const restaurantId = restaurant.id;
   const lookup = await prepareLunchLookup(client, restaurantId);
   const days: Record<string, LunchMenu[]> = {};
   const start = Date.now();
@@ -35,13 +29,16 @@ async function sync() {
   }
 
   // Publish the full range in one update so a failed lookup leaves the prior snapshot intact.
-  execFileSync(gh, ["variable", "set", "LUNCH_MENU_CACHE", "--repo", repository], {
+  execFileSync(cli, ["variable", "set", "LUNCH_MENU_CACHE", "--repo", repository], {
     input: JSON.stringify({ restaurantId, days }),
+    timeout: 20000,
   });
+  record("sync", true, "평일 식단 동기화 완료");
   console.log("평일 식단 동기화 완료");
 }
 
 sync().catch(error => {
+  record("sync", false, "GitHub 연결과 웰스토리 인증을 확인하세요.");
   console.error(error.message);
   process.exitCode = 1;
 });

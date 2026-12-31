@@ -1,5 +1,7 @@
 node_modules/
 .welplan2/
+.local/
+점심봇 관제.exe
 .env
 .env.*
 !.env.example

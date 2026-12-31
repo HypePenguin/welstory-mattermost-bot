@@ -1,11 +1,12 @@
 name: Mattermost Lunch Bot
+run-name: 점심봇 · ${{ github.event_name == 'schedule' && '예약 실행' || github.event_name == 'push' && '배포 시 테스트' || inputs.mode == 'send' && '수동 게시' || inputs.mode == 'sample' && '샘플 확인' || '미리보기' }}
 
 on:
+  push:
+    branches: [main]
   schedule:
     # UTC 00:00 = KST 09:00
     - cron: '0 0 * * 1-5'
-    # Temporary delivery check for the test channel. Remove after verification.
-    - cron: '43 9 31 12 *'
   workflow_dispatch:
     inputs:
       mode:
@@ -26,7 +27,7 @@ concurrency:
 
 jobs:
   lunch:
-    if: github.event_name == 'workflow_dispatch' || vars.LUNCH_SCHEDULE_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Add lunch dashboard with dark mode and verify automated delivery') || (github.event_name == 'schedule' && vars.LUNCH_SCHEDULE_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -51,10 +52,10 @@ jobs:
       - name: Fetch or post lunch menu
         if: github.event_name == 'schedule' || inputs.mode != 'sample'
         env:
-          RUN_MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
+          RUN_MODE: ${{ github.event_name != 'workflow_dispatch' && 'send' || inputs.mode }}
           LUNCH_MENU_CACHE: ${{ vars.LUNCH_MENU_CACHE }}
           WELSTORY_ID: ${{ vars.LUNCH_MENU_CACHE == '' && secrets.WELSTORY_ID || '' }}
           WELSTORY_PW: ${{ vars.LUNCH_MENU_CACHE == '' && secrets.WELSTORY_PW || '' }}
           WELSTORY_RESTAURANT_ID: ${{ vars.WELSTORY_RESTAURANT_ID }}
-          MATTERMOST_WEBHOOK_URL: ${{ (github.event_name == 'schedule' || inputs.mode == 'send') && secrets.MATTERMOST_WEBHOOK_URL || '' }}
+          MATTERMOST_WEBHOOK_URL: ${{ (github.event_name != 'workflow_dispatch' || inputs.mode == 'send') && secrets.MATTERMOST_WEBHOOK_URL || '' }}
         run: node src/index.ts "--$RUN_MODE"
