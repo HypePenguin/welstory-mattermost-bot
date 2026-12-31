@@ -1,16 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { seoulDate, type LunchMenu } from "../src/menu.ts";
-import { prepareLunchLookup } from "../src/welstory.ts";
-import { checkLogin, gh, record, repository } from "./local.ts";
+import { prepareLunchLookup, WelstoryDenied } from "../src/welstory.ts";
+import { checkLogin, gh, record, rememberDenial, repository } from "./local.ts";
 
-async function sync() {
-  const cli = process.argv[2] || gh;
+export async function sync(session?: Awaited<ReturnType<typeof checkLogin>>, cli = gh) {
   const info = JSON.parse(execFileSync(cli, ["api", `repos/${repository}`], { encoding: "utf8", timeout: 20000 }));
   if (!info.private || info.id !== 1519280508) {
     throw new Error("비공개 저장소 정보가 일치하지 않습니다.");
   }
 
-  const {client, restaurant} = await checkLogin();
+  const {client, restaurant} = session ?? await checkLogin();
   if (!restaurant) throw new Error("웰스토리 즐겨찾기에서 식당을 확인하세요.");
   const restaurantId = restaurant.id;
   const lookup = await prepareLunchLookup(client, restaurantId);
@@ -37,8 +36,14 @@ async function sync() {
   console.log("평일 식단 동기화 완료");
 }
 
-sync().catch(error => {
-  record("sync", false, "GitHub 연결과 웰스토리 인증을 확인하세요.");
-  console.error(error.message);
+export function syncFailed(error: unknown) {
+  if (error instanceof WelstoryDenied) rememberDenial(error);
+  const message = error instanceof WelstoryDenied ? error.message : "GitHub 연결과 웰스토리 인증을 확인하세요.";
+  record("sync", false, message);
+  return message;
+}
+
+if (import.meta.main) sync(undefined, process.argv[2] || gh).catch(error => {
+  console.error(syncFailed(error));
   process.exitCode = 1;
 });

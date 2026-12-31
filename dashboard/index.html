@@ -286,9 +286,18 @@ function renderCards(target,cards,origin){
     dish.append(info);target.append(dish);
   }
 }
-let signedIn=false;
-function showProfile(profile){
+let signedIn=false, retryAt=0;
+function updateLoginButton(){
+  const paused=!signedIn && retryAt>Date.now();
+  byId('accountAction').disabled=loading||paused;
+  if(!signedIn&&retryAt){
+    set('accountAction',paused?'재시도 대기':'다시 로그인');
+    set('authAt',paused?stamp(retryAt)+'부터 재시도 가능':'로그인 버튼으로 다시 연결하세요.');
+  }
+}
+function showProfile(profile,denial){
   signedIn=Boolean(profile);
+  retryAt=denial?.retryAt||0;
   byId('profile').classList.toggle('online',signedIn);
   byId('initial').hidden=!signedIn;
   set('initial',signedIn?Array.from(profile.username)[0].toUpperCase():'');
@@ -300,9 +309,27 @@ function showProfile(profile){
   label(byId('authState'),!signedIn?'연결 해제':profile.restaurant?'연결됨':'확인 필요',signedIn?Boolean(profile.restaurant):null);
   set('authValue',signedIn?(profile.restaurant||'식당 확인 필요'):'로그인 필요');
   set('authAt',signedIn?'마지막 연결 '+stamp(profile.checkedAt):'로그인하면 수동 작업을 할 수 있습니다.');
+  if(!signedIn&&denial?.status===403){
+    label(byId('authState'),'HTTP 403',false);
+    set('presence','PC 연결 거부됨');
+    set('authValue','접근 제한');
+    set('authAt','로그인 버튼으로 다시 연결하세요.');
+    updateLoginButton();
+  }
 }
 async function loadProfile(action='account'){
-  try{showProfile((await api(action)).profile);return true;}
+  try{
+    const {profile,denial}=await api(action);
+    const changed=retryAt!==(denial?.retryAt||0);
+    showProfile(profile,denial);
+    if(denial?.status===403){
+      if(changed||action!=='account'){
+        notice('웰스토리가 PC 요청을 거부했습니다 (HTTP 403). '+(retryAt>Date.now()?'관제에서 5분간 재시도를 멈춥니다. ':'')+'계속되면 웰스토리에 PC 연동 허용 여부를 문의하세요. 저장된 식단은 계속 사용할 수 있습니다.',true);
+      }
+      return false;
+    }
+    return true;
+  }
   catch{
     showProfile(null);
     notice(action==='logout'?'로그아웃 상태를 확인하지 못했습니다. 다시 열어 확인하세요.':'웰스토리 연결 실패 · 저장된 계정과 네트워크를 확인한 후 로그인하세요.',true);
@@ -401,7 +428,10 @@ async function update(action='status',confirmation){
         notice(result.error||result.message,Boolean(result.error));
       }catch{notice('전송 결과를 확인할 수 없습니다. 다시 보내기 전에 채널을 확인하세요.',true);}
     }else if(action==='sync'){
-      try{notice((await api(action)).message);}
+      try{
+        const result=await api(action);
+        notice(result.error||result.message,Boolean(result.error));
+      }
       catch{notice('동기화 실패 · GitHub와 웰스토리 연결을 확인하세요.',true);}
     }
     const [connected,status]=await Promise.all([loadProfile(action==='refresh'?'refresh':'account'),api('status')]);
@@ -410,6 +440,7 @@ async function update(action='status',confirmation){
   }catch{notice('로컬 연결이 끊겼습니다. 점심봇 관제를 다시 실행하세요.',true);}
   finally{
     loading=false;buttons.forEach(button=>button.disabled=false);
+    updateLoginButton();
     for(const id of ['sync','send']){
       byId(id).disabled=!signedIn;
       byId(id).title=signedIn?'':'먼저 웰스토리에 로그인하세요.';
@@ -518,6 +549,7 @@ byId('dates').onchange=renderMenu;
 byId('accountAction').onclick=()=>update(signedIn?'logout':'login');
 for(const name of ['refresh','sync'])byId(name).onclick=()=>update(name);
 update();
+setInterval(()=>{if(retryAt&&!loading)updateLoginButton();},1000);
 setInterval(()=>{if(document.hidden||dialog.open||weekly.open)api('ping').catch(()=>{});else update();},60000);
 </script>
 </body>

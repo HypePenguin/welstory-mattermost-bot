@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { parseEnv, promisify } from "node:util";
 import { gh, lastCheck, record, repository } from "./local.ts";
 import { dashboardAccount } from "./account.ts";
+import { WelstoryDenied } from "../src/welstory.ts";
 import { manualSender } from "./manual.ts";
 import { parseWebhookUrl } from "../src/mattermost.ts";
 import { localSaved, readSaved, variable, sourceFor, lunch10 } from "../src/uploaded.ts";
@@ -175,7 +176,11 @@ const server = createServer(async (req, res) => {
         saved = localSaved();
         res.end(JSON.stringify({count}));
       } else if (accountAction) {
-        res.end(JSON.stringify({ profile: await account.update(req.url!) }));
+        const profile = await account.update(req.url!).catch(error => {
+          if (error instanceof WelstoryDenied) return null;
+          throw error;
+        });
+        res.end(JSON.stringify({ profile, denial: account.denial() }));
       } else if (!account.active()) {
         res.writeHead(401).end("{}");
       } else if (req.url === "/preview-today") {
@@ -188,8 +193,8 @@ const server = createServer(async (req, res) => {
         }
         res.end(JSON.stringify(result));
       } else {
-        await run(process.execPath, ["scripts/sync.ts"], { windowsHide: true, timeout: 150000 });
-        res.end(JSON.stringify({ message: "GitHub에 식단을 동기화했습니다." }));
+        const error = await account.sync();
+        res.end(JSON.stringify(error ? {error} : {message: "GitHub에 식단을 동기화했습니다."}));
       }
     } finally {
       busy = false;

@@ -1,20 +1,31 @@
 import { parentPort } from "node:worker_threads";
-import { checkLogin } from "./local.ts";
-import { fetchLunch } from "../src/welstory.ts";
+import { checkLogin, rememberDenial } from "./local.ts";
+import { sync, syncFailed } from "./sync.ts";
+import { fetchLunch, WelstoryDenied } from "../src/welstory.ts";
 
-// The Welstory library caches sessions per process/thread. Terminating this worker
-// releases the dashboard's token cache without affecting the Windows task.
-parentPort!.on("message", async (date?: string) => {
+// All interactive queries share this worker's in-memory session until logout.
+parentPort!.on("message", async (action?: string) => {
   try {
-    const { client, username, restaurant } = await checkLogin();
+    const session = await checkLogin();
+    const { client, username, restaurant } = session;
     const profile = { username, restaurant: restaurant?.name, checkedAt: Date.now() };
-    if (date && restaurant) {
-      const { menus } = await fetchLunch(client, restaurant.id, date);
+    if (action === "sync") {
+      try {
+        await sync(session);
+      } catch (error) {
+        if (error instanceof WelstoryDenied) throw error;
+        parentPort!.postMessage({ profile, syncError: syncFailed(error) });
+        return;
+      }
+    } else if (action && restaurant) {
+      const { menus } = await fetchLunch(client, restaurant.id, action);
       parentPort!.postMessage({ profile, menus });
-    } else {
-      parentPort!.postMessage({ profile });
+      return;
     }
-  } catch {
-    parentPort!.postMessage(null);
+    parentPort!.postMessage({ profile });
+  } catch (error) {
+    if (action === "sync") syncFailed(error);
+    else if (error instanceof WelstoryDenied) rememberDenial(error);
+    parentPort!.postMessage(error instanceof WelstoryDenied ? { denied: true } : null);
   }
 });
