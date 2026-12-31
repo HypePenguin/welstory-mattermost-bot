@@ -9,7 +9,8 @@ import { dashboardAccount } from "./account.ts";
 import { manualSender } from "./manual.ts";
 import { parseWebhookUrl } from "../src/mattermost.ts";
 import { fetchGongjon } from "../src/gongjon.ts";
-import { formatLunchMessage, seoulDate, type LunchMenu, type GongjonMenu } from "../src/menu.ts";
+import { floor10Calendar } from "./floor10.ts";
+import { formatLunchMessage, seoulDate, type LunchMenu } from "../src/menu.ts";
 
 const run = promisify(execFile);
 const token = randomUUID();
@@ -70,15 +71,7 @@ interface WorkflowRun {
 }
 
 // Only cache dashboard previews. Scheduled and manual sends always request fresh data.
-const previews = new Map<string, { until: number; menu?: GongjonMenu }>();
-async function previewFloor10(date: string, restaurant: string, force: boolean) {
-  const key = restaurant + "/" + date;
-  const cached = previews.get(key);
-  if (!force && cached && cached.until > Date.now()) return cached.menu;
-  const menu = await fetchGongjon(date, restaurant);
-  previews.set(key, { menu, until: Date.now() + (menu ? 15 : 5) * 60_000 });
-  return menu;
-}
+const floor10 = floor10Calendar();
 
 async function status(force: boolean) {
   const [variables, history, task] = await Promise.all([
@@ -93,11 +86,15 @@ async function status(force: boolean) {
   const today = seoulDate();
   const days: Record<string, LunchMenu[]> = snapshot.restaurantId === values.WELSTORY_RESTAURANT_ID
     ? snapshot.days ?? {} : {};
-  const calendar = await Promise.all(Object.keys(days).sort().map(async date => ({
+  const restaurant = values.WELSTORY_RESTAURANT_ID ??
+    parseEnv(readFileSync(".env", "utf8")).WELSTORY_RESTAURANT_ID?.trim() ?? "";
+  const welstoryDates = Object.keys(days).sort();
+  const { results, status: gongjon } = await floor10(today, welstoryDates, restaurant, force);
+  const calendar = [...new Set([...welstoryDates, ...gongjon.confirmed])].sort().map(date => ({
     date,
-    cards: formatLunchMessage(date, days[date],
-      await previewFloor10(date, snapshot.restaurantId, force)).attachments,
-  })));
+    hasSnapshot: Object.hasOwn(days, date),
+    cards: formatLunchMessage(date, days[date] ?? [], results.get(date)?.menu).attachments,
+  }));
   const runs = (history?.workflow_runs ?? []).map((entry: WorkflowRun) => ({
     id: entry.id, time: entry.created_at, result: entry.conclusion,
     label: entry.event === "schedule" ? "예약 실행" :
@@ -105,7 +102,7 @@ async function status(force: boolean) {
       entry.display_title.startsWith("점심봇 · ") ? entry.display_title.slice(6) : "수동 실행",
   }));
   return {
-    today, calendar, task, runs, sync: lastCheck("sync"),
+    today, calendar, gongjon, task, runs, sync: lastCheck("sync"),
     manual: lastCheck("manual"),
     github: Boolean(variables && history), enabled: values.LUNCH_SCHEDULE_ENABLED === "true",
     restaurant: values.WELSTORY_RESTAURANT_ID, repository,
