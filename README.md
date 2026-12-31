@@ -1,0 +1,58 @@
+# 삼성웰스토리 Mattermost 점심봇
+
+한국 시간 기준으로 오늘의 중식을 조회해 Mattermost에 **🍽️ 오늘의 싸밥** 제목과 날짜, 요일, 코너별 카드를 한 게시물로 보냅니다. 20층과 10층에 모두 메뉴가 없는 날에는 게시를 건너뜁니다.
+
+## 로컬 실행
+
+Node.js 24에서 샘플 카드의 내용을 바로 확인할 수 있습니다.
+
+```sh
+node src/index.ts --sample
+```
+
+실제 메뉴 조회에 필요한 패키지는 Node.js 24, npm, Git이 있는 환경에서 아래 명령으로 설치합니다. GitHub Packages 인증 없이 공개 GitHub 저장소와 npm 레지스트리에서 설치할 수 있습니다.
+
+```sh
+npm run setup
+npm run typecheck
+```
+
+`setup`은 [welplan2 커밋 0c52f5c](https://github.com/pmh-only/welplan2/tree/0c52f5c479b14775d55bf92e31c99ca1880f07b8)의 모델과 웰스토리 클라이언트를 `.welplan2/`에 가져옵니다. 원본의 pnpm 의존성 표기를 npm 워크스페이스에서 인식하는 버전으로 바꾼 뒤 `package-lock.json` 기준으로 설치하고 빌드합니다. `.welplan2/`는 재설치 시 갱신되는 생성 폴더입니다. 로컬과 Actions 모두 `scripts/fetch-welplan.mjs`에서 지정한 커밋을 사용합니다.
+
+`.env.example`을 `.env`로 복사하고 아래 항목을 채웁니다. 웰스토리 앱에서 대상 식당을 즐겨찾기에 추가한 뒤 `npm run restaurants`로 식당 ID를 확인할 수 있습니다.
+
+| 이름 | 값 |
+| --- | --- |
+| `WELSTORY_ID` | 웰스토리플러스 계정 아이디 |
+| `WELSTORY_PW` | 웰스토리플러스 계정 비밀번호 |
+| `WELSTORY_RESTAURANT_ID` | 대상 식당 ID |
+| `MATTERMOST_WEBHOOK_URL` | 게시할 채널의 Incoming Webhook 주소 |
+
+`npm run preview`는 실제 중식과 사진 주소를 터미널에 표시합니다. `npm run send`는 설정한 웹훅으로 게시합니다. 설치가 끝난 환경에서는 `node --run preview`와 `node --run send`도 사용할 수 있습니다.
+
+## 카드 구성
+
+20층 멀티캠퍼스의 `BB` 코스는 🍚 A:한식으로, `CC` 코스는 🍴 B:일품으로 표시합니다. 제공되는 코너마다 파란색 카드에 대표 메뉴, 반찬, 사진과 Samsung Welstory 출처를 담습니다. 조회 결과에 대표 메뉴만 있으면 상세 식단을 한 번 더 요청합니다.
+
+10층 공존식단은 [gongjon.json](./gongjon.json)에서 오늘 날짜에 해당하는 항목을 읽어 주황색 카드에 표시합니다. 현재 입력 방식은 수동이며, GitHub Actions에서는 기본 브랜치에 저장한 파일을 사용합니다. 당일 자료가 없으면 *오늘 메뉴 정보 없음*으로 표시합니다. 아래는 입력 형식 예시입니다.
+
+```json
+{
+  "20261127": {
+    "도시락": ["김치볶음밥&계란후라이", "치킨까스&타르타르소스", "매운해물완자전", "미역미소국", "돈차반볶음", "콩나물무침"],
+    "샌드위치": ["크랜베리닭가슴살샌드위치", "새우샐러드", "렌치드레싱", "음료"],
+    "샐러드": ["치즈함박고구마샐러드", "렌치드레싱", "음료"]
+  }
+}
+```
+
+## GitHub Actions에서 테스트
+
+1. Mattermost에서 `점심봇테스트용` 채널에 고정된 Incoming Webhook을 만듭니다. 서버에서 웹훅 표시 이름 재정의를 허용하면 `오늘의 점심봇`으로 표시됩니다. [Mattermost Incoming Webhook](https://docs.mattermost.com/developer/webhooks-incoming)
+2. 비공개 GitHub 저장소에 이 프로젝트를 추가합니다. Actions Secrets에 `WELSTORY_ID`, `WELSTORY_PW`, 테스트용 `MATTERMOST_WEBHOOK_URL`을 등록하고, Actions Variables에 `WELSTORY_RESTAURANT_ID`를 등록합니다. Mattermost가 사내망에서 운영된다면 러너가 웹훅 주소에 연결할 수 있어야 합니다.
+3. 기본 브랜치의 **Actions → Mattermost Lunch Bot → Run workflow**에서 `preview`로 메뉴를 확인한 뒤 `send`로 테스트 채널에 게시합니다. `sample` 모드는 계정과 웹훅 없이 실행됩니다.
+4. 평일 오전 11시(KST)에 테스트 채널로 자동 게시하려면 Actions Variables에 `LUNCH_SCHEDULE_ENABLED=true`를 등록합니다. 이 값은 환경 설정이 완료된 뒤 예약 게시를 활성화합니다. [GitHub Actions 예약 및 수동 실행](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+
+## 운영 전환
+
+테스트 채널에서 예약 게시를 확인한 뒤 `점심메뉴` 채널용 새 웹훅을 발급합니다. 기존 봇의 스케줄을 중지하고, 새 저장소의 `MATTERMOST_WEBHOOK_URL`을 운영 웹훅으로 교체합니다.

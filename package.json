@@ -1,0 +1,29 @@
+{
+  "name": "welstory-mattermost-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    ".welplan2/model",
+    ".welplan2/impl/welstory_plus"
+  ],
+  "scripts": {
+    "setup": "node scripts/fetch-welplan.mjs && npm ci --ignore-scripts --no-audit --no-fund && npm run build:welstory",
+    "build:welstory": "tsc -b .welplan2/impl/welstory_plus",
+    "sample": "node src/index.ts --sample",
+    "restaurants": "node --env-file-if-exists=.env src/index.ts --list-restaurants",
+    "preview": "node --env-file-if-exists=.env src/index.ts --preview",
+    "send": "node --env-file-if-exists=.env src/index.ts --send",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pmh-only/welplan2-welstory-plus": "0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.3"
+  }
+}

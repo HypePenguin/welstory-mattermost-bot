@@ -1,0 +1,57 @@
+name: Mattermost Lunch Bot
+
+on:
+  schedule:
+    # UTC 02:00 = KST 11:00
+    - cron: '0 2 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'sample (샘플), preview (조회만), send (전송)'
+        type: choice
+        options:
+          - sample
+          - preview
+          - send
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mattermost-lunch
+  cancel-in-progress: false
+
+jobs:
+  lunch:
+    if: github.event_name == 'workflow_dispatch' || vars.LUNCH_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Show sample menu
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'sample'
+        run: node src/index.ts --sample
+
+      - name: Install and check dependencies
+        if: github.event_name == 'schedule' || inputs.mode != 'sample'
+        run: |
+          npm run setup
+          npm run typecheck
+
+      - name: Fetch or post lunch menu
+        if: github.event_name == 'schedule' || inputs.mode != 'sample'
+        env:
+          RUN_MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
+          WELSTORY_ID: ${{ secrets.WELSTORY_ID }}
+          WELSTORY_PW: ${{ secrets.WELSTORY_PW }}
+          WELSTORY_RESTAURANT_ID: ${{ vars.WELSTORY_RESTAURANT_ID }}
+          MATTERMOST_WEBHOOK_URL: ${{ (github.event_name == 'schedule' || inputs.mode == 'send') && secrets.MATTERMOST_WEBHOOK_URL || '' }}
+        run: node src/index.ts "--$RUN_MODE"

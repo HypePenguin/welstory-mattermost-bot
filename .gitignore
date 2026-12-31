@@ -1,0 +1,5 @@
+node_modules/
+.welplan2/
+.env
+.env.*
+!.env.example
