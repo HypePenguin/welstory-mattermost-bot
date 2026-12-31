@@ -18,26 +18,33 @@ export async function listRestaurants(client: WelstoryClient) {
   }
 }
 
-export async function fetchLunch(
+export async function prepareLunchLookup(
   client: WelstoryClient,
   restaurantId: string,
-  date: string,
-): Promise<{ restaurantName: string; menus: LunchMenu[] }> {
+) {
   const restaurants = await listRestaurants(client);
   const restaurant = restaurants.find(({ id }) => id === restaurantId);
   if (!restaurant) {
     throw new Error("지정한 식당이 즐겨찾기에 없습니다. 웰스토리 앱의 즐겨찾기와 WELSTORY_RESTAURANT_ID를 확인하세요.");
   }
 
-  try {
-    const mealTimes = await client.getMealTimes(restaurant);
-    const lunchTimes = mealTimes.filter(({ type, name }) =>
-      type === "lunch" || (type === undefined && name.trim() === "중식"),
-    );
+  const mealTimes = await client.getMealTimes(restaurant).catch(() => {
+    throw new Error("웰스토리 식사 시간 조회에 실패했습니다.");
+  });
+  const lunchTimes = mealTimes.filter(({ type, name }) =>
+    type === "lunch" || (type === undefined && name.trim() === "중식"),
+  );
+
+  return async (date: string) => {
     const menus: LunchMenu[] = [];
     for (const { id } of lunchTimes) {
-      const courses = await client.getMenus(restaurant, date, id);
+      const courses = await client.getMenus(restaurant, date, id).catch(() => {
+        throw new Error(`${date} 웰스토리 중식 조회에 실패했습니다.`);
+      });
       for (const menu of courses) {
+        if ((menu.date && menu.date !== date) || (menu.restaurantId && menu.restaurantId !== restaurantId)) {
+          throw new Error("조회한 식단의 날짜 또는 식당이 일치하지 않습니다.");
+        }
         // Some sites return only the main dish in the course listing.
         if (menu.components.length <= 1 && menu.hallNo && menu.courseType) {
           try {
@@ -51,7 +58,10 @@ export async function fetchLunch(
       }
     }
     return { restaurantName: restaurant.name, menus };
-  } catch {
-    throw new Error("웰스토리 중식 조회에 실패했습니다. 서비스 연결과 패키지 버전을 확인하세요.");
-  }
+  };
+}
+
+export async function fetchLunch(client: WelstoryClient, restaurantId: string, date: string) {
+  const lookup = await prepareLunchLookup(client, restaurantId);
+  return lookup(date);
 }

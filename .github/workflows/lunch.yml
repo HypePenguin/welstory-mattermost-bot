@@ -2,8 +2,8 @@ name: Mattermost Lunch Bot
 
 on:
   schedule:
-    # UTC 02:00 = KST 11:00
-    - cron: '0 2 * * 1-5'
+    # UTC 00:00 = KST 09:00
+    - cron: '0 0 * * 1-5'
     # Temporary delivery check for the test channel. Remove after verification.
     - cron: '43 9 31 12 *'
   workflow_dispatch:

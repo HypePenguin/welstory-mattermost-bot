@@ -46,12 +46,22 @@ npm run typecheck
 }
 ```
 
+## 식단 동기화와 자동 게시
+
+멀티캠퍼스 식단은 로컬 PC에서 조회하고 GitHub Actions에서 **평일 오전 9시(한국 시간)**에 게시합니다. GitHub 호스팅 실행기의 웰스토리 로그인 요청이 HTTP 403으로 거절되어, 이 저장소는 미리 동기화한 식단을 사용합니다.
+
+1. PC에서 `node scripts/sync.ts`를 실행하면 로컬 `.env`의 계정으로 웰스토리에 로그인해 오늘부터 9일간의 평일 중식을 조회합니다. GitHub CLI가 PATH에 없으면 실행 파일 경로를 첫 인수로 지정합니다.
+2. 조회가 끝나면 비공개 저장소의 Actions 변수 `LUNCH_MENU_CACHE`에 식당 ID와 날짜별 코스, 메뉴명, 반찬, 사진 주소를 한 번에 저장합니다. GitHub CLI는 해당 저장소의 변수 쓰기 권한이 필요합니다.
+3. GitHub Actions가 한국 시간 기준 오늘의 식당 ID와 날짜를 대조한 뒤 `gongjon.json`을 합쳐 카드 메시지 한 건을 웹훅에 보냅니다. 식단이 비어 있으면 게시를 건너뛰고, 날짜가 누락되었거나 식당이 다르면 오류로 종료합니다.
+
+게시 시각에 PC가 꺼져 있어도 동기화한 날짜는 전송할 수 있습니다. 새 식단과 변경 사항은 다음 동기화부터 반영됩니다. GitHub 실행 대기열에 따라 실제 게시 시각이 늦어질 수 있습니다.
+
 ## GitHub Actions에서 테스트
 
 1. Mattermost에서 `점심봇테스트용` 채널에 고정된 Incoming Webhook을 만듭니다. 서버에서 웹훅 표시 이름 재정의를 허용하면 `오늘의 점심봇`으로 표시됩니다. [Mattermost Incoming Webhook](https://docs.mattermost.com/developer/webhooks-incoming)
 2. 비공개 GitHub 저장소에 이 프로젝트를 추가합니다. Actions Secrets에 `WELSTORY_ID`, `WELSTORY_PW`, 테스트용 `MATTERMOST_WEBHOOK_URL`을 등록하고, Actions Variables에 `WELSTORY_RESTAURANT_ID`를 등록합니다. Mattermost가 사내망에서 운영된다면 러너가 웹훅 주소에 연결할 수 있어야 합니다.
 3. 기본 브랜치의 **Actions → Mattermost Lunch Bot → Run workflow**에서 `preview`로 메뉴를 확인한 뒤 `send`로 테스트 채널에 게시합니다. `sample` 모드는 계정과 웹훅 없이 실행됩니다.
-4. 평일 오전 11시(KST)에 테스트 채널로 자동 게시하려면 Actions Variables에 `LUNCH_SCHEDULE_ENABLED=true`를 등록합니다. 이 값은 환경 설정이 완료된 뒤 예약 게시를 활성화합니다. [GitHub Actions 예약 및 수동 실행](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+4. 평일 오전 9시(KST)에 테스트 채널로 자동 게시하려면 Actions Variables에 `LUNCH_SCHEDULE_ENABLED=true`를 등록합니다. 자동 게시를 일시 중지하려면 `false`로 바꿉니다. [GitHub Actions 예약 및 수동 실행](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 
 ## 운영 전환
 

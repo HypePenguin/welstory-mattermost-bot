@@ -16,6 +16,7 @@
     "sample": "node src/index.ts --sample",
     "restaurants": "node --env-file-if-exists=.env src/index.ts --list-restaurants",
     "preview": "node --env-file-if-exists=.env src/index.ts --preview",
+    "sync": "node scripts/sync.ts",
     "send": "node --env-file-if-exists=.env src/index.ts --send",
     "typecheck": "tsc --noEmit"
   },
