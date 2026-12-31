@@ -143,7 +143,7 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
       <div id="menu"></div>
     </section>
     <div>
-      <section class="panel history"><div class="row divider"><h2>최근 실행 기록</h2><a id="allRuns" target="_blank" rel="noopener">GitHub에서 보기 ↗</a></div><div id="runs"></div></section>
+      <section class="panel history"><div class="row divider"><h2>MM 전송 기록</h2><a id="allRuns" target="_blank" rel="noopener">GitHub에서 보기 ↗</a></div><div id="runs"></div></section>
       <section class="panel schedule"><h2>PC 자동 동기화</h2>
         <div class="row"><span>Windows 작업</span><span id="task" class="pill">확인 중</span></div>
         <div class="row"><span>다음 실행</span><strong id="next">—</strong></div>
@@ -290,7 +290,7 @@ function render(){
     label(state,result[run.result]||run.result||'진행 중',run.result?run.result==='success':null);
     row.append(info,state);byId('runs').append(row);
   }
-  if(!runs.length)byId('runs').append(element('p',github?'아직 실행 기록이 없습니다.':'실행 기록을 가져오지 못했습니다.','empty'));
+  if(!runs.length)byId('runs').append(element('p',github?'아직 MM 전송 기록이 없습니다.':'MM 전송 기록을 가져오지 못했습니다.','empty'));
   set('updated',stamp(Date.now())+' 기준');
 }
 function notice(text,error=false){
