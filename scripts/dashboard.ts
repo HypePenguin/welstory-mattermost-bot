@@ -1,14 +1,15 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { parseEnv, promisify } from "node:util";
 import { gh, lastCheck, record, repository } from "./local.ts";
 import { dashboardAccount } from "./account.ts";
 import { manualSender } from "./manual.ts";
 import { parseWebhookUrl } from "../src/mattermost.ts";
-import { fetchGongjon } from "../src/gongjon.ts";
+import { localSaved, readSaved, variable, sourceFor, lunch10 } from "../src/uploaded.ts";
+import { recognize, publishWeek, learn } from "./weekly.ts";
 import { floor10Calendar } from "./floor10.ts";
 import { formatLunchMessage, seoulDate, type LunchMenu } from "../src/menu.ts";
 
@@ -29,16 +30,29 @@ let busy = false;
 let lastContact = Date.now();
 const sender = manualSender();
 const account = dashboardAccount(preferences, sender.discard);
+let saved = localSaved();
+let draft: (Awaited<ReturnType<typeof recognize>> & {id: string}) | undefined;
+
+async function body(req: IncomingMessage, limit: number) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw Error("용량 초과");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
 
 async function previewToday() {
   const date = seoulDate();
   const { profile, menus } = await account.lunch(date);
   if (!menus) return { error: "설정한 식당을 웰스토리 즐겨찾기에서 확인하세요." };
   const settings = parseEnv(readFileSync(".env", "utf8"));
-  const extra = await fetchGongjon(date, settings.WELSTORY_RESTAURANT_ID?.trim() ?? "");
+  const extra = await lunch10(date, settings.WELSTORY_RESTAURANT_ID?.trim() ?? "", saved);
   try {
     const hook = parseWebhookUrl(settings.MATTERMOST_WEBHOOK_URL ?? "");
-    return { ...sender.prepare(date, menus, extra, hook), restaurant: profile.restaurant };
+    return { ...sender.prepare(date, menus, extra, hook), restaurant: profile.restaurant, source: sourceFor(saved, date) };
   } catch {
     return { error: "이 PC의 Mattermost 웹훅 설정을 확인하세요." };
   }
@@ -89,9 +103,11 @@ async function status(force: boolean) {
   const restaurant = values.WELSTORY_RESTAURANT_ID ??
     parseEnv(readFileSync(".env", "utf8")).WELSTORY_RESTAURANT_ID?.trim() ?? "";
   const welstoryDates = Object.keys(days).sort();
-  const { results, status: gongjon } = await floor10(today, welstoryDates, restaurant, force);
-  const calendar = [...new Set([...welstoryDates, ...gongjon.confirmed])].sort().map(date => ({
-    date,
+  const current = values[variable] ? readSaved(values[variable]) : localSaved();
+  saved = current;
+  const { results, status: gongjon } = await floor10(today, welstoryDates, restaurant, force, current);
+  const calendar = [...results.keys()].sort().map(date => ({
+    date, source: sourceFor(current, date),
     hasSnapshot: Object.hasOwn(days, date),
     cards: formatLunchMessage(date, days[date] ?? [], results.get(date)?.menu).attachments,
   }));
@@ -103,6 +119,8 @@ async function status(force: boolean) {
   }));
   return {
     today, calendar, gongjon, task, runs, sync: lastCheck("sync"),
+    fallback: current.fallback && Object.keys(current.days).length > 0,
+    uploadOnly: !current.fallback, remote10: Boolean(values[variable] || (variables && !Object.keys(current.days).length)),
     manual: lastCheck("manual"),
     github: Boolean(variables && history), enabled: values.LUNCH_SCHEDULE_ENABLED === "true",
     restaurant: values.WELSTORY_RESTAURANT_ID, repository,
@@ -113,7 +131,7 @@ const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https://*.welstory.com https://*.samsungwelstory.com; connect-src 'self'; base-uri 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' blob: https://*.welstory.com https://*.samsungwelstory.com; connect-src 'self'; base-uri 'none'");
   if (req.url === "/lunch.ico" && req.method === "GET") {
     res.writeHead(200, { "Content-Type": "image/x-icon" }).end(icon);
     return;
@@ -141,13 +159,26 @@ const server = createServer(async (req, res) => {
     }
     const confirmation = req.headers["x-lunch-confirm"];
     const accountAction = ["/account", "/login", "/logout", "/refresh"].includes(req.url ?? "");
-    if (!accountAction && !["/sync", "/preview-today", "/send-today"].includes(req.url ?? "")) {
+    if (!accountAction && !["/sync", "/preview-today", "/send-today", "/ocr", "/save-week"].includes(req.url ?? "")) {
       return void res.writeHead(404).end();
     }
     if (busy) return void res.writeHead(409).end();
     busy = true;
     try {
-      if (accountAction) {
+      if (req.url === "/ocr") {
+        draft = undefined;
+        draft = {id: randomUUID(), ...await recognize(await body(req, 8 * 1024 * 1024))};
+        res.end(JSON.stringify(draft));
+      } else if (req.url === "/save-week") {
+        const week = JSON.parse((await body(req, 65536)).toString("utf8"));
+        if (!draft || draft.id !== week.id) return void res.writeHead(409).end("{}");
+        const count = await publishWeek(week);
+        try { learn(draft.rows, week.rows); } catch { /* Optional local dictionary. */ }
+        draft = undefined;
+        sender.discard();
+        saved = localSaved();
+        res.end(JSON.stringify({count}));
+      } else if (accountAction) {
         res.end(JSON.stringify({ profile: await account.update(req.url!) }));
       } else if (!account.active()) {
         res.writeHead(401).end("{}");

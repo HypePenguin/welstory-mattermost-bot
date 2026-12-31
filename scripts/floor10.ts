@@ -1,4 +1,5 @@
 import { inspectGongjon, multicampus, type GongjonResult } from "../src/gongjon.ts";
+import { sourceFor, type Saved } from "../src/uploaded.ts";
 
 // data/index.json can lag behind actual uploads. Read filenames, then verify floor 10.
 const treeUrl = "https://api.github.com/repos/datagyu/SSAFY-Seoul-menu/git/trees/master?recursive=1";
@@ -26,13 +27,20 @@ export function floor10Calendar(request: typeof fetch = fetch, now = Date.now) {
     }
   }
 
-  return async (today: string, welstoryDates: string[], restaurant: string, force = false) => {
-    const available = restaurant === multicampus ? await uploaded(force) : undefined;
+  return async (today: string, welstoryDates: string[], restaurant: string, force = false,
+    saved: Saved = {days: {}, fallback: true}) => {
+    const available = !saved.fallback ? [] : restaurant === multicampus ? await uploaded(force) : undefined;
     const upcoming = (available ?? []).filter(date => date >= today).sort();
-    const dates = new Set([...welstoryDates, ...upcoming.slice(-31)]);
+    const dates = new Set([...welstoryDates, ...upcoming.slice(-31),
+      ...Object.keys(saved.days).filter(date => date >= today)]);
     const results = new Map<string, GongjonResult>();
     for (const [key, item] of previews) if (item.until <= now()) previews.delete(key);
     await Promise.all([...dates].map(async date => {
+      if (sourceFor(saved, date) !== "web") {
+        const menu = saved.days[date];
+        results.set(date, restaurant === multicampus && menu && Object.keys(menu).length ? {menu} : {});
+        return;
+      }
       const key = restaurant + "/" + date;
       const cached = previews.get(key);
       let result = cached?.result;

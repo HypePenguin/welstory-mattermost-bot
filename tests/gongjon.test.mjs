@@ -73,7 +73,8 @@ test("Actions 캐시 모드에서 10층 유무에 따른 전송, 두 층 모두 
     `;
     const result = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(mock), "src/index.ts", "--send"], {
       cwd: new URL("../", import.meta.url), encoding: "utf8",
-      env: { ...process.env, WELSTORY_RESTAURANT_ID: id, MATTERMOST_WEBHOOK_URL: "https://example.invalid/hooks/test",
+      env: { ...process.env, LUNCH_FLOOR10_CACHE: JSON.stringify({days:{},fallback:true}),
+        WELSTORY_RESTAURANT_ID: id, MATTERMOST_WEBHOOK_URL: "https://example.invalid/hooks/test",
         LUNCH_MENU_CACHE: JSON.stringify({ restaurantId: id, days: { [today]: has20 ? menus : [] } }) },
     });
     assert.equal(result.status, 0, result.stderr);
