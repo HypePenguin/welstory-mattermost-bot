@@ -5,7 +5,7 @@ import { connectWelstory, listRestaurants } from "../src/welstory.ts";
 export const repository = "HypePenguin/welstory-mattermost-bot";
 export const gh = process.env.LUNCH_GH || "gh";
 const folder = new URL("../.local/", import.meta.url);
-type Check = "login" | "sync";
+type Check = "login" | "sync" | "manual";
 
 export function record(check: Check, ok: boolean, message: string) {
   mkdirSync(folder, { recursive: true });

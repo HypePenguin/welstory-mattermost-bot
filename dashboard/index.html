@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>점심봇 관제</title>
+<link rel="icon" href="/lunch.ico">
 <script>
 const root = document.documentElement;
 if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -22,7 +23,7 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
   header{background:white;border-bottom:1px solid var(--line)}
   .row,header .wrap,.brand{display:flex;align-items:center;justify-content:space-between;gap:12px}
   header .wrap{min-height:76px}.brand{justify-content:flex-start}.brand span{padding-left:15px;border-left:1px solid var(--line)}
-  .logo{width:39px;height:39px;display:grid;place-items:center;border-radius:12px;background:var(--green);font-size:24px}
+  .logo{width:40px;height:40px}
   .hint,.brand span,time,small{color:var(--muted);font-size:13px;font-weight:400}
   .toolbar{margin:25px 0 17px;flex-wrap:wrap}.toolbar h2{font-size:25px;margin-bottom:3px;letter-spacing:-.055em}
   .primary{background:var(--green);border-color:var(--green);color:white;padding:10px 18px}
@@ -54,7 +55,6 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
   :root[data-theme="dark"]{color-scheme:dark;--ink:#edf6f3;--muted:#a5b8b6;--line:#314345;--green:#76dec1;--pale:#183e37;--orange:#ffb18d}
   [data-theme="dark"] body{background:#0e1619}
   [data-theme="dark"] :is(header,article,section){background:#182326}
-  [data-theme="dark"] .logo{background:#21574b}
   [data-theme="dark"] :is(button,select){background:#213134;border-color:#42585b}
   [data-theme="dark"] :is(button,select):hover:not(:disabled){background:#30474a;border-color:var(--green)}
   [data-theme="dark"] .primary{background:var(--green);color:#0e2924;border-color:var(--green)}
@@ -66,6 +66,21 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
   [data-theme="dark"] .tag{color:#94cef7}
   [data-theme="dark"] .extra{background:#332b24}
   [data-theme="dark"] .extra h3{color:#ffc391}
+  .actions{flex-wrap:wrap;gap:8px}
+  #send{display:inline-flex;align-items:center;gap:8px;padding:8px 14px}
+  #send svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round}
+  dialog{width:min(540px,93%);max-height:90dvh;border:1px solid var(--line);border-radius:18px;background:white;color:var(--ink);padding:0;box-shadow:0 24px 80px #0003}
+  [data-theme="dark"] dialog{background:#182326}
+  dialog::backdrop{background:#071114aa;backdrop-filter:blur(3px)}
+  .dialogBody{padding:22px 24px 16px}
+  dialog h2{font-size:21px;margin-bottom:5px}
+  dialog .dish img{height:104px;width:28%}
+  dialog .dish h3{font-size:17px}
+  dialog .dish p{font-size:13px}
+  .dialogFooter{position:sticky;bottom:0;justify-content:flex-end;padding:14px 24px;background:inherit;border-top:1px solid var(--line)}
+  #sendWarning{margin-top:15px;color:var(--orange);word-break:keep-all;font-size:13px}
+  #sentAt{display:block;margin-top:9px}
+  #sentAt:empty{display:none}
   @media(max-width:480px){header .wrap{flex-wrap:wrap;padding:12px 0}.brand h1{font-size:18px}header .row{gap:6px}}
   @media(max-width:880px){.details{grid-template-columns:1fr}.metrics{gap:9px}article{padding:14px}.brand span{display:none}.value{font-size:20px}.metrics .row{flex-wrap:wrap;gap:5px}}
   @media(max-width:660px){.metrics{grid-template-columns:1fr}.toolbar .row{width:100%;justify-content:flex-start}#updated{display:none}.dish{flex-direction:column;align-items:stretch}.dish img{width:100%}.panel{padding:16px}}
@@ -73,7 +88,7 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
 </head>
 <body>
 <header><div class="wrap">
-  <div class="brand"><div class="logo">🍱</div><h1>점심봇 관제</h1><span>멀티캠퍼스</span></div>
+  <div class="brand"><img class="logo" src="/lunch.ico" alt=""><h1>점심봇 관제</h1><span>멀티캠퍼스</span></div>
   <div class="row"><time id="updated">상태 확인 중…</time>
     <button id="theme" role="switch" aria-label="다크 모드" aria-checked="false">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -86,7 +101,9 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
 <main class="wrap">
   <div class="row toolbar">
     <div><h2 id="today">오늘의 운영 현황</h2><p class="hint">평일 08:30 PC 동기화 → 09:00 GitHub Actions → 점심봇테스트용</p></div>
-    <div class="row"><button id="login">로그인 확인</button><button class="primary" id="sync">식단 동기화</button></div>
+    <div class="row actions"><button id="login">로그인 확인</button><button id="sync">식단 동기화</button>
+      <button class="primary" id="send" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></svg>오늘 식단 MM 전송</button>
+    </div>
   </div>
   <p id="notice" role="status"></p>
   <div class="grid metrics">
@@ -108,16 +125,31 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
         <div class="row"><span>Windows 작업</span><span id="task" class="pill">확인 중</span></div>
         <div class="row"><span>다음 실행</span><strong id="next">—</strong></div>
         <p class="hint">PC에서 식단을 갱신합니다. 저장된 날짜에는 PC가 꺼져 있어도 GitHub에서 게시합니다.</p>
+        <time id="sentAt"></time>
       </section>
     </div>
   </div>
 </main>
+<dialog id="confirmation" aria-labelledby="confirmTitle" aria-describedby="sendInfo sendWarning">
+  <div class="dialogBody">
+    <h2 id="confirmTitle">오늘 식단을 전송할까요?</h2>
+    <p id="sendInfo" class="hint divider"></p>
+    <div id="outgoing"></div>
+    <p id="sendWarning"></p>
+  </div>
+  <div class="row dialogFooter">
+    <button id="cancel" autofocus>취소</button>
+    <button class="primary" id="confirm">지금 전송</button>
+  </div>
+</dialog>
 <script>
 const byId = id => document.getElementById(id);
 const set = (id, value) => { byId(id).textContent = value; };
 const key = location.hash.slice(1);
-const api = async path => {
-  const response = await fetch('/'+path,{method:'POST',headers:{'X-Lunch-Key':key}});
+const api = async (path,confirmation) => {
+  const headers={'X-Lunch-Key':key};
+  if(confirmation)headers['X-Lunch-Confirm']=confirmation;
+  const response = await fetch('/'+path,{method:'POST',headers});
   if(!response.ok) throw new Error('요청 실패');
   return response.json();
 };
@@ -160,7 +192,11 @@ function renderMenu(){
   if(day.cards.length===1 && day.cards[0].text==='*오늘 메뉴 정보 없음*'){
     target.append(element('p','등록된 중식이 없어 게시를 건너뜁니다.','empty'));return;
   }
-  for(const card of day.cards){
+  renderCards(target,day.cards);
+}
+function renderCards(target,cards){
+  target.replaceChildren();
+  for(const card of cards){
     const text=card.text.replaceAll('*','').replaceAll('\\','');
     if(!card.footer){
       const box=element('div','','extra');
@@ -192,6 +228,7 @@ function render(){
   set('scheduleNote',github?'점심봇테스트용 · 한국 시간':'GitHub CLI 인증을 확인하세요.');
   label(byId('task'),!task?'확인 불가':task.running?'실행 중':!task.enabled?'중지됨':task.result===0?'정상':'오류',task?.running?null:Boolean(task?.enabled&&task.result===0));
   set('next',task?.enabled?stamp(task.next):'—');
+  set('sentAt',data.manual?.ok?'마지막 PC 수동 전송 · '+stamp(data.manual.at):'');
   const selected=byId('dates').value;
   const dates=[...new Set([data.today,...calendar.map(day=>day.date)])].sort();
   byId('dates').replaceChildren(...dates.map(d=>new Option((d===data.today?'오늘 · ':'')+dayLabel(d),d)));
@@ -217,26 +254,56 @@ function notice(text,error=false){
   const node=byId('notice');node.textContent=text;node.className=error?'error':'';node.style.display=text?'block':'none';
 }
 let loading=false;
-async function update(action='status'){
-  if(loading)return;
+const dialog=byId('confirmation');
+let draftId;
+dialog.onclose=()=>{draftId=undefined;};
+byId('cancel').onclick=()=>dialog.close();
+byId('send').onclick=()=>update('preview-today');
+byId('confirm').onclick=()=>{
+  const id=draftId;
+  dialog.close();
+  if(id)update('send-today',id);
+};
+async function update(action='status',confirmation){
+  if(loading||dialog.open)return;
   loading=true;
-  document.querySelectorAll('button:not(#theme)').forEach(button=>button.disabled=true);
-  const names={login:'웰스토리 로그인 확인 중…',sync:'식단 조회 및 GitHub 동기화 중…',refresh:'상태 갱신 중…'};
+  const buttons=document.querySelectorAll('main button, #refresh');
+  buttons.forEach(button=>button.disabled=true);
+  const names={login:'웰스토리 로그인 확인 중…',sync:'식단 조회 및 GitHub 동기화 중…',refresh:'상태 갱신 중…',
+    'preview-today':'웰스토리에서 오늘 식단을 확인하고 있습니다…','send-today':'Mattermost에 전송 중…'};
   if(names[action])notice(names[action]);
   try{
-    if(action==='login'||action==='sync'){
+    if(action==='preview-today'){
+      try{
+        const draft=await api(action);
+        if(draft.error){notice(draft.error,true);return;}
+        draftId=draft.id;
+        set('sendInfo',dayLabel(draft.date)+' · '+draft.restaurant+' → Mattermost 점심봇테스트용');
+        renderCards(byId('outgoing'),draft.cards);
+        const warning='예약과 별도로 한 번 게시합니다. 이미 올라온 글이 있는지 확인하세요.';
+        set('sendWarning',warning+' 2분 안에 전송을 확정하세요.');
+        notice('');
+        dialog.showModal();
+      }catch{notice('오늘 식단 조회 실패 · 웰스토리 계정과 네트워크를 확인하세요.',true);}
+      return;
+    }else if(action==='send-today'){
+      try{
+        const result=await api(action,confirmation);
+        notice(result.error||result.message,Boolean(result.error));
+      }catch{notice('전송 결과를 확인할 수 없습니다. 다시 보내기 전에 채널을 확인하세요.',true);}
+    }else if(action==='login'||action==='sync'){
       try{notice((await api(action)).message);}
       catch{notice(action==='login'?'로그인 실패 · 계정과 네트워크를 확인하세요.':'동기화 실패 · GitHub와 웰스토리 연결을 확인하세요.',true);}
     }
     data=await api('status');render();
     if(action==='refresh')notice('');
   }catch{notice('로컬 연결이 끊겼습니다. 점심봇 관제를 다시 실행하세요.',true);}
-  finally{loading=false;document.querySelectorAll('button:not(#theme)').forEach(button=>button.disabled=false);}
+  finally{loading=false;buttons.forEach(button=>button.disabled=false);}
 }
 byId('dates').onchange=renderMenu;
 for(const name of ['refresh','login','sync'])byId(name).onclick=()=>update(name);
 update();
-setInterval(()=>{if(document.hidden)api('ping').catch(()=>{});else update();},60000);
+setInterval(()=>{if(document.hidden||dialog.open)api('ping').catch(()=>{});else update();},60000);
 </script>
 </body>
 </html>

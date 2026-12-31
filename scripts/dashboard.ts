@@ -3,13 +3,17 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { checkLogin, gh, lastCheck, repository } from "./local.ts";
+import { parseEnv, promisify } from "node:util";
+import { checkLogin, gh, lastCheck, record, repository } from "./local.ts";
+import { manualSender } from "./manual.ts";
+import { parseWebhookUrl } from "../src/mattermost.ts";
+import { fetchLunch } from "../src/welstory.ts";
 import { formatLunchMessage, seoulDate, type LunchMenu, type GongjonMenu } from "../src/menu.ts";
 
 const run = promisify(execFile);
 const token = randomUUID();
 const html = readFileSync(new URL("../dashboard/index.html", import.meta.url), "utf8");
+const icon = readFileSync(new URL("../dashboard/lunch.ico", import.meta.url));
 const preferences = new URL("../.local/", import.meta.url);
 const themeFile = new URL("theme.txt", preferences);
 function theme() {
@@ -21,6 +25,22 @@ function theme() {
 }
 let busy = false;
 let lastContact = Date.now();
+const sender = manualSender();
+
+async function previewToday() {
+  const date = seoulDate();
+  const { client, restaurant } = await checkLogin();
+  if (!restaurant) return { error: "설정한 식당을 웰스토리 즐겨찾기에서 확인하세요." };
+  const { menus } = await fetchLunch(client, restaurant.id, date);
+  const extra: Record<string, GongjonMenu> = JSON.parse(readFileSync("gongjon.json", "utf8"));
+  const settings = parseEnv(readFileSync(".env", "utf8"));
+  try {
+    const hook = parseWebhookUrl(settings.MATTERMOST_WEBHOOK_URL ?? "");
+    return { ...sender.prepare(date, menus, extra[date], hook), restaurant: restaurant.name };
+  } catch {
+    return { error: "이 PC의 Mattermost 웹훅 설정을 확인하세요." };
+  }
+}
 
 async function github(endpoint: string) {
   const result = await run(gh, ["api", `repos/${repository}/${endpoint}`], {
@@ -74,6 +94,7 @@ async function status() {
   }));
   return {
     today, calendar, task, runs, login: lastCheck("login"), sync: lastCheck("sync"),
+    manual: lastCheck("manual"),
     github: Boolean(variables && history), enabled: values.LUNCH_SCHEDULE_ENABLED === "true",
     restaurant: values.WELSTORY_RESTAURANT_ID, repository,
   };
@@ -83,7 +104,11 @@ const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https://*.welstory.com https://*.samsungwelstory.com; connect-src 'self'; base-uri 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https://*.welstory.com https://*.samsungwelstory.com; connect-src 'self'; base-uri 'none'");
+  if (req.url === "/lunch.ico" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "image/x-icon" }).end(icon);
+    return;
+  }
   if (req.url === "/" && req.method === "GET") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
       .end(html.replace('data-theme="auto"', 'data-theme="' + theme() + '"'));
@@ -103,11 +128,23 @@ const server = createServer(async (req, res) => {
       return void res.end("{}");
     }
     if (req.url === "/status") return void res.end(JSON.stringify(await status()));
-    if (req.url !== "/login" && req.url !== "/sync") return void res.writeHead(404).end();
+    const confirmation = req.headers["x-lunch-confirm"];
+    if (!["/login", "/sync", "/preview-today", "/send-today"].includes(req.url ?? "")) {
+      return void res.writeHead(404).end();
+    }
     if (busy) return void res.writeHead(409).end();
     busy = true;
     try {
-      if (req.url === "/login") {
+      if (req.url === "/preview-today") {
+        res.end(JSON.stringify(await previewToday()));
+      } else if (req.url === "/send-today") {
+        const result = await sender.send(typeof confirmation === "string" ? confirmation : "");
+        if (result.message) {
+          try { record("manual", true, result.message); }
+          catch { result.message += " 로컬 기록을 저장하지 못했습니다."; }
+        }
+        res.end(JSON.stringify(result));
+      } else if (req.url === "/login") {
         const { restaurant } = await checkLogin();
         res.end(JSON.stringify({ message: restaurant ? "로그인과 식당 조회에 성공했습니다." : "로그인 성공 · 즐겨찾기 식당을 확인하세요." }));
       } else {
