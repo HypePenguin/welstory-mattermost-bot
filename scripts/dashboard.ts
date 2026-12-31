@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { parseEnv, promisify } from "node:util";
-import { checkLogin, gh, lastCheck, record, repository } from "./local.ts";
+import { gh, lastCheck, record, repository } from "./local.ts";
+import { dashboardAccount } from "./account.ts";
 import { manualSender } from "./manual.ts";
 import { parseWebhookUrl } from "../src/mattermost.ts";
-import { fetchLunch } from "../src/welstory.ts";
 import { formatLunchMessage, seoulDate, type LunchMenu, type GongjonMenu } from "../src/menu.ts";
 
 const run = promisify(execFile);
@@ -26,17 +26,17 @@ function theme() {
 let busy = false;
 let lastContact = Date.now();
 const sender = manualSender();
+const account = dashboardAccount(preferences, sender.discard);
 
 async function previewToday() {
   const date = seoulDate();
-  const { client, restaurant } = await checkLogin();
-  if (!restaurant) return { error: "설정한 식당을 웰스토리 즐겨찾기에서 확인하세요." };
-  const { menus } = await fetchLunch(client, restaurant.id, date);
+  const { profile, menus } = await account.lunch(date);
+  if (!menus) return { error: "설정한 식당을 웰스토리 즐겨찾기에서 확인하세요." };
   const extra: Record<string, GongjonMenu> = JSON.parse(readFileSync("gongjon.json", "utf8"));
   const settings = parseEnv(readFileSync(".env", "utf8"));
   try {
     const hook = parseWebhookUrl(settings.MATTERMOST_WEBHOOK_URL ?? "");
-    return { ...sender.prepare(date, menus, extra[date], hook), restaurant: restaurant.name };
+    return { ...sender.prepare(date, menus, extra[date], hook), restaurant: profile.restaurant };
   } catch {
     return { error: "이 PC의 Mattermost 웹훅 설정을 확인하세요." };
   }
@@ -93,7 +93,7 @@ async function status() {
       entry.display_title.startsWith("점심봇 · ") ? entry.display_title.slice(6) : "수동 실행",
   }));
   return {
-    today, calendar, task, runs, login: lastCheck("login"), sync: lastCheck("sync"),
+    today, calendar, task, runs, sync: lastCheck("sync"),
     manual: lastCheck("manual"),
     github: Boolean(variables && history), enabled: values.LUNCH_SCHEDULE_ENABLED === "true",
     restaurant: values.WELSTORY_RESTAURANT_ID, repository,
@@ -129,13 +129,18 @@ const server = createServer(async (req, res) => {
     }
     if (req.url === "/status") return void res.end(JSON.stringify(await status()));
     const confirmation = req.headers["x-lunch-confirm"];
-    if (!["/login", "/sync", "/preview-today", "/send-today"].includes(req.url ?? "")) {
+    const accountAction = ["/account", "/login", "/logout", "/refresh"].includes(req.url ?? "");
+    if (!accountAction && !["/sync", "/preview-today", "/send-today"].includes(req.url ?? "")) {
       return void res.writeHead(404).end();
     }
     if (busy) return void res.writeHead(409).end();
     busy = true;
     try {
-      if (req.url === "/preview-today") {
+      if (accountAction) {
+        res.end(JSON.stringify({ profile: await account.update(req.url!) }));
+      } else if (!account.active()) {
+        res.writeHead(401).end("{}");
+      } else if (req.url === "/preview-today") {
         res.end(JSON.stringify(await previewToday()));
       } else if (req.url === "/send-today") {
         const result = await sender.send(typeof confirmation === "string" ? confirmation : "");
@@ -144,9 +149,6 @@ const server = createServer(async (req, res) => {
           catch { result.message += " 로컬 기록을 저장하지 못했습니다."; }
         }
         res.end(JSON.stringify(result));
-      } else if (req.url === "/login") {
-        const { restaurant } = await checkLogin();
-        res.end(JSON.stringify({ message: restaurant ? "로그인과 식당 조회에 성공했습니다." : "로그인 성공 · 즐겨찾기 식당을 확인하세요." }));
       } else {
         await run(process.execPath, ["scripts/sync.ts"], { windowsHide: true, timeout: 150000 });
         res.end(JSON.stringify({ message: "GitHub에 식단을 동기화했습니다." }));

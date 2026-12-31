@@ -7,6 +7,7 @@ export function manualSender(request: typeof fetch = fetch, now = () => new Date
   let pending: { id: string; date: string; until: number; hook: URL; post: LunchPost } | undefined;
   let cooldown = 0;
   return {
+    discard() { pending = undefined; },
     prepare(date: string, menus: LunchMenu[], extra: GongjonMenu | undefined, hook: URL) {
       pending = undefined;
       const time = now();

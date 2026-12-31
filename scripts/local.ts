@@ -26,15 +26,16 @@ export async function checkLogin() {
     if (!restaurantId || !settings.WELSTORY_ID?.trim() || !settings.WELSTORY_PW) {
       throw new Error("설정 누락");
     }
-    const client = await connectWelstory(settings.WELSTORY_ID.trim(), settings.WELSTORY_PW);
+    const username = settings.WELSTORY_ID.trim();
+    const client = await connectWelstory(username, settings.WELSTORY_PW);
     const restaurants = await listRestaurants(client);
     const restaurant = restaurants.find(item => item.id === restaurantId);
     if (!restaurant) {
       record("login", true, "인증 성공 · 식당 확인 필요");
-      return { client, restaurant: undefined };
+      return { username, client, restaurant: undefined };
     }
     record("login", true, restaurant.name);
-    return { client, restaurant };
+    return { username, client, restaurant };
   } catch {
     record("login", false, "계정 설정과 네트워크를 확인하세요.");
     throw new Error("웰스토리 로그인 또는 식당 조회 실패");
