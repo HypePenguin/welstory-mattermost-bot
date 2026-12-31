@@ -1,9 +1,7 @@
-import gongjonCalendar from "../gongjon.json" with { type: "json" };
+import { fetchGongjon } from "./gongjon.ts";
 import { parseWebhookUrl, postLunch } from "./mattermost.ts";
-import { formatLunchMessage, preview, seoulDate, type GongjonMenu, type LunchMenu } from "./menu.ts";
+import { formatLunchMessage, preview, seoulDate, type LunchMenu } from "./menu.ts";
 import { connectWelstory, fetchLunch, listRestaurants } from "./welstory.ts";
-
-const gongjonByDate: Record<string, GongjonMenu> = gongjonCalendar;
 
 function required(name: string): string {
   const value = process.env[name];
@@ -68,10 +66,13 @@ async function main([mode = "--preview", ...rest]: string[]) {
   }
 
   const webhook = mode === "--send" ? parseWebhookUrl(required("MATTERMOST_WEBHOOK_URL")) : undefined;
-  const menus = await todayMenus(required("WELSTORY_RESTAURANT_ID").trim(), date);
-  const gongjon = gongjonByDate[date];
-  const hasGongjon = Object.values(gongjon ?? {}).some(dishes => dishes.some(name => name.trim()));
-  if (!menus.length && !hasGongjon) {
+  const restaurantId = required("WELSTORY_RESTAURANT_ID").trim();
+  const [menus, gongjon] = await Promise.all([
+    todayMenus(restaurantId, date),
+    fetchGongjon(date, restaurantId),
+  ]);
+  console.log(date, "10층 싸밥서울", gongjon ? "식단 확인" : "메뉴 정보 없음");
+  if (!menus.length && !gongjon) {
     console.log(`${date}에 등록된 중식 메뉴가 없어 게시를 건너뜁니다.`);
     return;
   }

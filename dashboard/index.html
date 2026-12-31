@@ -55,6 +55,9 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
   .tag{font-size:12px;color:#1c6088;font-weight:bold}.dish h3{font-size:21px;line-height:1.45;margin:6px 0 8px;word-break:keep-all}
   .dish p,.extra p{line-height:1.75;color:#506159;word-break:keep-all;white-space:pre-line}
   .extra{background:#fff7eb;border-radius:12px;padding:13px 16px}.extra h3{font-size:14px;color:#94491f;margin-bottom:4px}
+  .extra .row{flex-wrap:wrap;gap:4px;margin-bottom:5px}
+  .extra .row h3{margin:0}.extra .row a{color:var(--orange);font-size:12px}
+  .extra p+p{margin-top:6px;padding-top:6px;border-top:1px solid #b979362b}
   .history{margin-bottom:16px}.history a{font-size:13px}.history .run{display:grid;grid-template-columns:1fr auto;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}
   .run:last-child{border:0;padding-bottom:0}.run time{display:block;margin-top:2px}
   .history .run a{font-size:14px;color:var(--ink)}
@@ -132,7 +135,7 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
   <div class="grid metrics">
     <article><div class="row"><h3>웰스토리 식당</h3><span class="pill" id="authState">조회 중</span></div>
       <div class="value" id="authValue">—</div><p class="hint" id="authAt">식당 연결 확인 중</p></article>
-    <article><div class="row"><h3>식단 동기화</h3><span class="pill" id="syncState">조회 중</span></div>
+    <article><div class="row"><h3>20층 식단 동기화</h3><span class="pill" id="syncState">조회 중</span></div>
       <div class="value" id="until">—</div><p class="hint" id="syncAt">마지막 동기화</p></article>
     <article><div class="row"><h3>GitHub Actions</h3><span class="pill" id="scheduleState">조회 중</span></div>
       <div class="value" id="scheduleValue">—</div><p class="hint" id="scheduleNote">예약 상태 확인 중</p></article>
@@ -223,7 +226,12 @@ function renderCards(target,cards){
     const text=card.text.replaceAll('*','').replaceAll('\\','');
     if(!card.footer){
       const box=element('div','','extra');
-      box.append(element('h3',card.title),element('p',text));
+      const heading=element('div','','row');
+      const source=element('a','싸밥서울 ↗');
+      source.href='https://datagyu.github.io/SSAFY-Seoul-menu/';
+      source.target='_blank';source.rel='noopener noreferrer';
+      heading.append(element('h3',card.title),source);
+      box.append(heading,...text.split('\n').map(line=>element('p',line)));
       target.append(box);continue;
     }
     const dish=element('div','','dish');
@@ -344,7 +352,8 @@ async function update(action='status',confirmation){
       try{notice((await api(action)).message);}
       catch{notice('동기화 실패 · GitHub와 웰스토리 연결을 확인하세요.',true);}
     }
-    const [connected,status]=await Promise.all([loadProfile(action==='refresh'?'refresh':'account'),api('status')]);
+    const refresh=action==='refresh'||action==='sync';
+    const [connected,status]=await Promise.all([loadProfile(action==='refresh'?'refresh':'account'),api(refresh?'status/refresh':'status')]);
     data=status;render();
     if(action==='refresh'&&connected)notice('');
   }catch{notice('로컬 연결이 끊겼습니다. 점심봇 관제를 다시 실행하세요.',true);}

@@ -8,6 +8,7 @@ import { gh, lastCheck, record, repository } from "./local.ts";
 import { dashboardAccount } from "./account.ts";
 import { manualSender } from "./manual.ts";
 import { parseWebhookUrl } from "../src/mattermost.ts";
+import { fetchGongjon } from "../src/gongjon.ts";
 import { formatLunchMessage, seoulDate, type LunchMenu, type GongjonMenu } from "../src/menu.ts";
 
 const run = promisify(execFile);
@@ -32,11 +33,11 @@ async function previewToday() {
   const date = seoulDate();
   const { profile, menus } = await account.lunch(date);
   if (!menus) return { error: "설정한 식당을 웰스토리 즐겨찾기에서 확인하세요." };
-  const extra: Record<string, GongjonMenu> = JSON.parse(readFileSync("gongjon.json", "utf8"));
   const settings = parseEnv(readFileSync(".env", "utf8"));
+  const extra = await fetchGongjon(date, settings.WELSTORY_RESTAURANT_ID?.trim() ?? "");
   try {
     const hook = parseWebhookUrl(settings.MATTERMOST_WEBHOOK_URL ?? "");
-    return { ...sender.prepare(date, menus, extra[date], hook), restaurant: profile.restaurant };
+    return { ...sender.prepare(date, menus, extra, hook), restaurant: profile.restaurant };
   } catch {
     return { error: "이 PC의 Mattermost 웹훅 설정을 확인하세요." };
   }
@@ -68,7 +69,18 @@ interface WorkflowRun {
   display_title: string;
 }
 
-async function status() {
+// Only cache dashboard previews. Scheduled and manual sends always request fresh data.
+const previews = new Map<string, { until: number; menu?: GongjonMenu }>();
+async function previewFloor10(date: string, restaurant: string, force: boolean) {
+  const key = restaurant + "/" + date;
+  const cached = previews.get(key);
+  if (!force && cached && cached.until > Date.now()) return cached.menu;
+  const menu = await fetchGongjon(date, restaurant);
+  previews.set(key, { menu, until: Date.now() + (menu ? 15 : 5) * 60_000 });
+  return menu;
+}
+
+async function status(force: boolean) {
   const [variables, history, task] = await Promise.all([
     github("actions/variables?per_page=100").catch(() => null),
     github("actions/workflows/lunch.yml/runs?per_page=5").catch(() => null),
@@ -81,11 +93,11 @@ async function status() {
   const today = seoulDate();
   const days: Record<string, LunchMenu[]> = snapshot.restaurantId === values.WELSTORY_RESTAURANT_ID
     ? snapshot.days ?? {} : {};
-  const gongjon: Record<string, GongjonMenu> = JSON.parse(readFileSync("gongjon.json", "utf8"));
-  const calendar = Object.keys(days).sort().map(date => ({
+  const calendar = await Promise.all(Object.keys(days).sort().map(async date => ({
     date,
-    cards: formatLunchMessage(date, days[date], gongjon[date]).attachments,
-  }));
+    cards: formatLunchMessage(date, days[date],
+      await previewFloor10(date, snapshot.restaurantId, force)).attachments,
+  })));
   const runs = (history?.workflow_runs ?? []).map((entry: WorkflowRun) => ({
     id: entry.id, time: entry.created_at, result: entry.conclusion,
     label: entry.event === "schedule" ? "예약 실행" :
@@ -127,7 +139,9 @@ const server = createServer(async (req, res) => {
       writeFileSync(themeFile, req.url.slice(7));
       return void res.end("{}");
     }
-    if (req.url === "/status") return void res.end(JSON.stringify(await status()));
+    if (req.url === "/status" || req.url === "/status/refresh") {
+      return void res.end(JSON.stringify(await status(req.url === "/status/refresh")));
+    }
     const confirmation = req.headers["x-lunch-confirm"];
     const accountAction = ["/account", "/login", "/logout", "/refresh"].includes(req.url ?? "");
     if (!accountAction && !["/sync", "/preview-today", "/send-today"].includes(req.url ?? "")) {
