@@ -23,9 +23,8 @@ Windows 작업 스케줄러의 `WelstoryLunchBotSync`는 평일 오전 8시 30�
 1. **10층 식단 올리기**를 눌러 8MB 이하 JPG·PNG 파일을 선택합니다. 왼쪽에 월~금 날짜, 오른쪽에 도시락·브런치·샐러드 세 열이 있는 세로형 공존 식단표 전용입니다. 여백이 추가된 캡처, 기울어진 사진, 다른 양식은 인식이 부정확할 수 있습니다.
 2. **원본 이미지 보기**로 시작일의 연도와 월요일, 각 칸을 대조합니다. 주황색은 인식 신뢰도가 낮은 칸입니다. 다른 칸과 누락된 줄도 확인하고 메뉴를 한 줄씩 고칩니다. 브런치는 기존 MM 카드의 샌드위치 항목에 들어갑니다.
 3. **확인 후 저장**을 누르면 같은 주 5일을 교체하고 다른 주의 남은 일정은 유지합니다. 빈 날짜는 메뉴 없음으로 확정되며 전부 빈 주는 저장할 수 없습니다. 저장 자체는 MM으로 보내지 않습니다. 정정할 때는 같은 주 이미지를 다시 선택해 수정합니다.
-4. **미등록 주에는 싸밥서울 이용**은 기본적으로 꺼져 있습니다. 체크 후 저장하면 직접 등록한 날짜가 없는 경우에만 외부 조회를 허용합니다. 이 설정은 다른 주에도 적용됩니다.
 
-원본은 PC 메모리에서 처리하며 서버에 이미지 파일로 보관하지 않습니다. 날짜·메뉴와 조회 설정은 기존 비공개 저장소의 Actions 변수 `LUNCH_FLOOR10_CACHE`와 이 PC의 `.local/floor10.json`에 저장됩니다. 같은 줄에서 고친 단어는 이 PC의 `.local/ocr-words.json`에 보관해 다음 인식 때 보정합니다.
+원본은 PC 메모리에서 처리하며 서버에 이미지 파일로 보관하지 않습니다. 날짜와 메뉴는 기존 비공개 저장소의 Actions 변수 `LUNCH_FLOOR10_CACHE`와 이 PC의 `.local/floor10.json`에 저장됩니다. 같은 줄에서 고친 단어는 이 PC의 `.local/ocr-words.json`에 보관해 다음 인식 때 보정합니다.
 
 다른 PC에서는 Windows x64, Python 3.14, Node.js 24를 준비하고 프로젝트에서 `node --run setup:ocr`을 한 번 실행합니다. [PaddleOCR 한국어 인식 모델](https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/tree/5c6f574b8e2230adf4287b33e736d71b9fabd28e)과 문자 목록을 내려받아 SHA-256을 검증합니다. OCR 엔진은 예약 게시 환경에 설치할 필요가 없습니다.
 
@@ -73,9 +72,7 @@ npm run typecheck
 
 10층 공존식단은 멀티캠퍼스의 직접 등록 자료를 사용합니다. 메뉴가 없으면 20층은 그대로 보내고 10층은 *오늘 메뉴 정보 없음*으로 표시합니다.
 
-관제 상단의 **10층 식단 동기화**에는 오늘부터 실제 메뉴가 확인된 마지막 날짜와 등록 일수가 표시됩니다. 날짜에 마우스를 올리면 등록된 날짜 전체를 볼 수 있습니다. 20층 자료만 있는 날짜와 미등록일은 집계에서 제외합니다. 싸밥서울의 공개 파일 목록이나 개별 메뉴 조회가 실패하면 **일부 확인** 또는 **확인 필요**로 표시합니다.
-
-외부 조회를 켠 경우에만 관제 미리보기에서 싸밥서울의 10층 자료를 15분, 파일 목록과 미등록 날짜를 5분 동안 캐시합니다. 직접 등록 자료는 관제에서 GitHub 상태를 갱신할 때 다시 읽습니다.
+관제 상단의 **10층 식단 동기화**에는 오늘부터 실제 메뉴가 확인된 마지막 날짜와 등록 일수가 표시됩니다. 날짜에 마우스를 올리면 등록된 날짜 전체를 볼 수 있습니다. 20층 자료만 있는 날짜와 미등록일은 집계에서 제외합니다. 직접 등록 자료는 관제에서 GitHub 상태를 갱신할 때 다시 읽습니다.
 
 ## 식단 동기화와 자동 게시
 
@@ -89,11 +86,11 @@ GitHub Actions에서 **평일 오전 9시(한국 시간)**에 게시합니다. G
 
 ## GitHub Actions에서 테스트
 
-1. Mattermost에서 `점심봇테스트용` 채널에 고정된 Incoming Webhook을 만듭니다. 서버에서 웹훅 표시 이름 재정의를 허용하면 `오늘의 점심봇`으로 표시됩니다. [Mattermost Incoming Webhook](https://docs.mattermost.com/developer/webhooks-incoming)
+1. Mattermost에서 `점심봇테스트용` 채널에 고정된 Incoming Webhook을 만듭니다. 서버에서 웹훅 표시 이름 재정의를 허용하면 `오늘의 점심봇`으로 표시됩니다. [Mattermost Incoming Webhook](https://docs.mattermost.com/developers/integrate/webhooks/incoming)
 2. 비공개 GitHub 저장소에 이 프로젝트를 추가합니다. Actions Secrets에 `WELSTORY_ID`, `WELSTORY_PW`, 테스트용 `MATTERMOST_WEBHOOK_URL`을 등록하고, Actions Variables에 `WELSTORY_RESTAURANT_ID`를 등록합니다. Mattermost가 사내망에서 운영된다면 러너가 웹훅 주소에 연결할 수 있어야 합니다.
 3. 기본 브랜치의 **Actions → Mattermost Lunch Bot → Run workflow**에서 `preview`로 메뉴를 확인한 뒤 `send`로 테스트 채널에 게시합니다. `sample` 모드는 계정과 웹훅 없이 실행됩니다.
 4. 평일 오전 9시(KST)에 테스트 채널로 자동 게시하려면 Actions Variables에 `LUNCH_SCHEDULE_ENABLED=true`를 등록합니다. 자동 게시를 일시 중지하려면 `false`로 바꿉니다. [GitHub Actions 예약 및 수동 실행](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 
 ## 운영 전환
 
-테스트 채널에서 예약 게시를 확인한 뒤 `점심메뉴` 채널용 새 웹훅을 발급합니다. 기존 봇의 스케줄을 중지하고, GitHub Secrets와 로컬 `.env`의 `MATTERMOST_WEBHOOK_URL`을 함께 교체합니다. 대시보드의 채널명은 고정된 안내 문구이므로 `dashboard/index.html`의 채널명도 함께 변경합니다.
+테스트가 끝나면 운영 담당자가 관리하는 계정으로 `점심메뉴` 채널에 고정된 새 Incoming Webhook을 발급합니다. 해당 계정에는 웹훅 생성 권한과 채널 게시 권한이 필요합니다. 이 코드는 채널을 지정하지 않으며, 서버가 사용자 이름 재정의를 허용하면 전송 시 지정한 `오늘의 점심봇`이 표시됩니다. 기존 봇의 스케줄을 중지하고, GitHub Secrets와 로컬 `.env`의 `MATTERMOST_WEBHOOK_URL`을 함께 교체합니다. 대시보드의 채널명은 고정된 안내 문구이므로 `dashboard/index.html`의 채널명도 함께 변경합니다.

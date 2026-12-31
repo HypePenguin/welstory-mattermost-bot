@@ -49,7 +49,7 @@ async function previewToday() {
   const { profile, menus } = await account.lunch(date);
   if (!menus) return { error: "설정한 식당을 웰스토리 즐겨찾기에서 확인하세요." };
   const settings = parseEnv(readFileSync(".env", "utf8"));
-  const extra = await lunch10(date, settings.WELSTORY_RESTAURANT_ID?.trim() ?? "", saved);
+  const extra = lunch10(date, settings.WELSTORY_RESTAURANT_ID?.trim() ?? "", saved);
   try {
     const hook = parseWebhookUrl(settings.MATTERMOST_WEBHOOK_URL ?? "");
     return { ...sender.prepare(date, menus, extra, hook), restaurant: profile.restaurant, source: sourceFor(saved, date) };
@@ -84,10 +84,7 @@ interface WorkflowRun {
   display_title: string;
 }
 
-// Only cache dashboard previews. Scheduled and manual sends always request fresh data.
-const floor10 = floor10Calendar();
-
-async function status(force: boolean) {
+async function status() {
   const [variables, history, task] = await Promise.all([
     github("actions/variables?per_page=100").catch(() => null),
     github("actions/workflows/lunch.yml/runs?per_page=5").catch(() => null),
@@ -105,11 +102,11 @@ async function status(force: boolean) {
   const welstoryDates = Object.keys(days).sort();
   const current = values[variable] ? readSaved(values[variable]) : localSaved();
   saved = current;
-  const { results, status: gongjon } = await floor10(today, welstoryDates, restaurant, force, current);
-  const calendar = [...results.keys()].sort().map(date => ({
+  const { dates, confirmed } = floor10Calendar(today, welstoryDates, restaurant, current);
+  const calendar = dates.map(date => ({
     date, source: sourceFor(current, date),
     hasSnapshot: Object.hasOwn(days, date),
-    cards: formatLunchMessage(date, days[date] ?? [], results.get(date)?.menu).attachments,
+    cards: formatLunchMessage(date, days[date] ?? [], lunch10(date, restaurant, current)).attachments,
   }));
   const runs = (history?.workflow_runs ?? []).map((entry: WorkflowRun) => ({
     id: entry.id, time: entry.created_at, result: entry.conclusion,
@@ -118,9 +115,8 @@ async function status(force: boolean) {
       entry.display_title.startsWith("점심봇 · ") ? entry.display_title.slice(6) : "수동 실행",
   }));
   return {
-    today, calendar, gongjon, task, runs, sync: lastCheck("sync"),
-    fallback: current.fallback && Object.keys(current.days).length > 0,
-    uploadOnly: !current.fallback, remote10: Boolean(values[variable] || (variables && !Object.keys(current.days).length)),
+    today, calendar, confirmed, task, runs, sync: lastCheck("sync"),
+    remote10: Boolean(values[variable] || (variables && !Object.keys(current.days).length)),
     manual: lastCheck("manual"),
     github: Boolean(variables && history), enabled: values.LUNCH_SCHEDULE_ENABLED === "true",
     restaurant: values.WELSTORY_RESTAURANT_ID, repository,
@@ -154,8 +150,8 @@ const server = createServer(async (req, res) => {
       writeFileSync(themeFile, req.url.slice(7));
       return void res.end("{}");
     }
-    if (req.url === "/status" || req.url === "/status/refresh") {
-      return void res.end(JSON.stringify(await status(req.url === "/status/refresh")));
+    if (req.url === "/status") {
+      return void res.end(JSON.stringify(await status()));
     }
     const confirmation = req.headers["x-lunch-confirm"];
     const accountAction = ["/account", "/login", "/logout", "/refresh"].includes(req.url ?? "");

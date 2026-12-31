@@ -183,12 +183,11 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
     <h2 id="weekTitle">10층 식단 올리기</h2>
     <p class="hint">월~금 전체가 보이는 공존 식단표를 선택하세요. JPG 또는 PNG, 최대 8MB</p>
     <input type="file" id="mealFile" aria-label="주간 식단 이미지" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
-    <p class="hint">이미지는 이 PC에서만 분석합니다. 확인 후 저장하면 비공개 GitHub 저장소에 날짜와 메뉴, 조회 설정이 반영됩니다.</p>
+    <p class="hint">이미지는 이 PC에서만 분석합니다. 확인 후 저장하면 비공개 GitHub 저장소에 날짜와 메뉴가 반영됩니다.</p>
     <div id="weekFields" hidden>
       <details id="reference"><summary>원본 이미지 보기</summary><img id="original" alt="선택한 식단표"></details>
       <div class="row">
         <label>시작일 (월요일) <input type="date" id="monday"></label>
-        <label><input type="checkbox" id="fallback"> 미등록 주에는 싸밥서울 이용</label>
       </div>
       <p>한 줄에 한 메뉴씩 수정하세요. 주황색 칸은 인식이 불확실합니다.</p>
       <p class="hint">선택한 주 전체를 교체합니다. 세 칸을 모두 비운 날은 메뉴 없음으로 저장됩니다.</p>
@@ -272,11 +271,7 @@ function renderCards(target,cards,origin){
     if(!card.footer){
       const box=element('div','','extra');
       const heading=element('div','','row');
-      const source=origin==='web'?element('a','싸밥서울 ↗'):element('span',origin==='upload'?'직접 등록':'미등록','pill');
-      if(origin==='web'){
-        source.href='https://datagyu.github.io/SSAFY-Seoul-menu/';
-        source.target='_blank';source.rel='noopener noreferrer';
-      }
+      const source=element('span',origin==='upload'?'직접 등록':'미등록','pill');
       heading.append(element('h3',card.title),source);
       box.append(heading,...text.split('\n').map(line=>element('p',line)));
       target.append(box);continue;
@@ -322,15 +317,14 @@ function render(){
   label(byId('syncState'),!github?'연결 오류':!sync?.ok?'확인 필요':ready?'동기화 완료':'오늘 자료 없음',Boolean(github&&sync?.ok&&ready));
   set('until',synced.length?dayLabel(synced.at(-1).date)+'까지':'저장 식단 없음');
   set('syncAt',sync?(sync.ok?'마지막 갱신 ':'최근 실패 ')+stamp(sync.at):'동기화 이력 없음');
-  const {confirmed,todayFailed}=data.gongjon;
-  const incomplete=data.gongjon.incomplete||(data.uploadOnly&&!data.remote10);
+  const {confirmed,remote10}=data;
   const last=confirmed.at(-1);
-  const status10=incomplete?(last?'일부 확인':'확인 필요'):last?'동기화 완료':'등록 대기';
-  label(byId('floor10State'),status10,incomplete?false:last?true:null);
-  set('floor10Until',last?dayLabel(last)+'까지':incomplete?'조회 불가':'예정 식단 없음');
-  const today10=confirmed.includes(data.today)?'오늘 등록':todayFailed||incomplete?'오늘 확인 필요':'오늘 미등록';
-  set('floor10Note',data.uploadOnly&&!data.remote10?'PC 자료 표시 중 · GitHub 확인 필요':
-    last?today10+' · '+confirmed.length+'일분 '+(data.uploadOnly?'직접 등록':'확인'):incomplete?'조회 실패 · 다시 시도하세요.':'오늘 이후 등록된 메뉴가 없습니다.');
+  const status10=!remote10?'확인 필요':last?'동기화 완료':'등록 대기';
+  label(byId('floor10State'),status10,!remote10?false:last?true:null);
+  set('floor10Until',last?dayLabel(last)+'까지':remote10?'예정 식단 없음':'조회 불가');
+  const today10=confirmed.includes(data.today)?'오늘 등록':'오늘 미등록';
+  set('floor10Note',!remote10?'PC 자료 표시 중 · GitHub 확인 필요':
+    last?today10+' · '+confirmed.length+'일분 직접 등록':'오늘 이후 등록된 메뉴가 없습니다.');
   byId('floor10Until').title=confirmed.map(dayLabel).join(', ');
   label(byId('scheduleState'),!github?'연결 오류':enabled?'예약 켜짐':'일시 정지',enabled&&github);
   set('scheduleValue',github&&enabled?'평일 오전 9시':'예약 확인 필요');
@@ -410,8 +404,7 @@ async function update(action='status',confirmation){
       try{notice((await api(action)).message);}
       catch{notice('동기화 실패 · GitHub와 웰스토리 연결을 확인하세요.',true);}
     }
-    const refresh=action==='refresh'||action==='sync';
-    const [connected,status]=await Promise.all([loadProfile(action==='refresh'?'refresh':'account'),api(refresh?'status/refresh':'status')]);
+    const [connected,status]=await Promise.all([loadProfile(action==='refresh'?'refresh':'account'),api('status')]);
     data=status;render();
     if(action==='refresh'&&connected)notice('');
   }catch{notice('로컬 연결이 끊겼습니다. 점심봇 관제를 다시 실행하세요.',true);}
@@ -438,7 +431,6 @@ function clearWeek(){
   set('weekNote','');
 }
 byId('upload').onclick=()=>{
-  byId('fallback').checked=Boolean(data?.fallback);
   weekly.showModal();
 };
 weekly.onclose=()=>{clearWeek();fileInput.value='';};
@@ -511,7 +503,7 @@ save.onclick=async()=>{
   weekBusy(true);
   set('weekNote','GitHub에 저장하고 결과를 확인하고 있습니다…');
   try{
-    const body=JSON.stringify({id:uploadId,monday:monday.value,rows,fallback:byId('fallback').checked});
+    const body=JSON.stringify({id:uploadId,monday:monday.value,rows});
     const {count}=await api('save-week',null,body);
     weekly.close();
     notice(dayLabel(dates[0])+' 주간 10층 식단 '+count+'일분을 저장했습니다. 예약 게시부터 반영됩니다.');

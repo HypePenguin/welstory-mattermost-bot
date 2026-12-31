@@ -68,10 +68,8 @@ async function main([mode = "--preview", ...rest]: string[]) {
   const webhook = mode === "--send" ? parseWebhookUrl(required("MATTERMOST_WEBHOOK_URL")) : undefined;
   const restaurantId = required("WELSTORY_RESTAURANT_ID").trim();
   const saved = localSaved();
-  const [menus, gongjon] = await Promise.all([
-    todayMenus(restaurantId, date),
-    lunch10(date, restaurantId, saved),
-  ]);
+  const menus = await todayMenus(restaurantId, date);
+  const gongjon = lunch10(date, restaurantId, saved);
   console.log(date, "10층", sourceFor(saved, date), gongjon ? "식단 확인" : "메뉴 정보 없음");
   if (!menus.length && !gongjon) {
     console.log(`${date}에 등록된 중식 메뉴가 없어 게시를 건너뜁니다.`);

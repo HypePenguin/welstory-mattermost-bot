@@ -10,7 +10,7 @@ const python = fileURLToPath(new URL("../.local/ocr/Scripts/python.exe", import.
 const dayMs = 86400000;
 type Line = [string, number];
 type Row = {labels: Line[]; cells: Line[][]};
-export type Week = {monday: string; rows: GongjonMenu[]; fallback: boolean};
+export type Week = {monday: string; rows: GongjonMenu[]};
 
 function run(file: string, args: string[], input?: Buffer | string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -62,8 +62,7 @@ export async function recognize(picture: Buffer) {
 export function mergeWeek(current: Saved, week: Week, today = seoulDate()) {
   const start = Date.parse(week.monday + "T00:00:00Z");
   if (!Number.isFinite(start) || new Date(start).toISOString().slice(0,10) !== week.monday ||
-      new Date(start).getUTCDay() !== 1 || !Array.isArray(week.rows) || week.rows.length !== 5 ||
-      typeof week.fallback !== "boolean") throw Error("주간 식단 형식 오류");
+      new Date(start).getUTCDay() !== 1 || !Array.isArray(week.rows) || week.rows.length !== 5) throw Error("주간 식단 형식 오류");
   const days = Object.fromEntries(Object.entries(current.days).filter(([date]) => date >= today));
   let count = 0;
   for (let i=0; i<5; i++) {
@@ -72,7 +71,7 @@ export function mergeWeek(current: Saved, week: Week, today = seoulDate()) {
     if (Object.keys(days[key]).length) count++;
   }
   if (!count) throw Error("비어 있는 주간 식단");
-  const payload = JSON.stringify({ days, fallback: week.fallback });
+  const payload = JSON.stringify({ days });
   if (Buffer.byteLength(payload) >= 48000) throw Error("식단 용량 초과");
   return {payload, count};
 }
