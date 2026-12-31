@@ -4,6 +4,8 @@ on:
   schedule:
     # UTC 02:00 = KST 11:00
     - cron: '0 2 * * 1-5'
+    # Temporary delivery check for the test channel. Remove after verification.
+    - cron: '43 9 31 12 *'
   workflow_dispatch:
     inputs:
       mode:
@@ -41,7 +43,7 @@ jobs:
         run: node src/index.ts --sample
 
       - name: Install and check dependencies
-        if: github.event_name == 'schedule' || inputs.mode != 'sample'
+        if: vars.LUNCH_MENU_CACHE == '' && inputs.mode != 'sample'
         run: |
           npm run setup
           npm run typecheck
@@ -50,8 +52,9 @@ jobs:
         if: github.event_name == 'schedule' || inputs.mode != 'sample'
         env:
           RUN_MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
-          WELSTORY_ID: ${{ secrets.WELSTORY_ID }}
-          WELSTORY_PW: ${{ secrets.WELSTORY_PW }}
+          LUNCH_MENU_CACHE: ${{ vars.LUNCH_MENU_CACHE }}
+          WELSTORY_ID: ${{ vars.LUNCH_MENU_CACHE == '' && secrets.WELSTORY_ID || '' }}
+          WELSTORY_PW: ${{ vars.LUNCH_MENU_CACHE == '' && secrets.WELSTORY_PW || '' }}
           WELSTORY_RESTAURANT_ID: ${{ vars.WELSTORY_RESTAURANT_ID }}
           MATTERMOST_WEBHOOK_URL: ${{ (github.event_name == 'schedule' || inputs.mode == 'send') && secrets.MATTERMOST_WEBHOOK_URL || '' }}
         run: node src/index.ts "--$RUN_MODE"
