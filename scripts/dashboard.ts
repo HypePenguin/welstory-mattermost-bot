@@ -132,7 +132,7 @@ const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' blob: https://*.welstory.com https://*.samsungwelstory.com; connect-src 'self'; base-uri 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' blob: https://*.welstory.com https://*.samsungwelstory.com https://raw.githubusercontent.com/HypePenguin/welstory-mattermost-bot/; connect-src 'self'; base-uri 'none'");
   if (req.url === "/lunch.ico" && req.method === "GET") {
     res.writeHead(200, { "Content-Type": "image/x-icon" }).end(icon);
     return;

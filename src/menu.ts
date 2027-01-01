@@ -39,8 +39,12 @@ function displayDate(date: string): string {
   return `${year}년 ${month}월 ${day}일 (${"일월화수목금토"[weekday]})`;
 }
 
-function photoUrl(value?: string): string | undefined {
+export const photoRoot = "https://raw.githubusercontent.com/HypePenguin/welstory-mattermost-bot/";
+
+export function photoUrl(value?: string): string | undefined {
   if (!value || !URL.canParse(value)) return;
+  if (value.startsWith(photoRoot) &&
+      /^[0-9a-f]{40}\/\d{8}-(BB|CC)-[0-9a-f]{24}\.jpg$/.test(value.slice(photoRoot.length))) return value;
   const url = new URL(value);
   if (!/^https?:$/.test(url.protocol) || url.username || url.password ||
       !/(^|\.)(samsungwelstory|welstory)\.com$/.test(url.hostname)) return;

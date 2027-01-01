@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from xml.etree.ElementTree import Element
 from PIL import Image
-from scripts.android_menu import parse_cards, Problem, Reader, selected
+from scripts.android_menu import parse_cards, Problem, Reader, selected, meal_jpeg, photo_region
 
 
 def button(text):
@@ -11,6 +11,23 @@ def button(text):
 
 
 class AndroidMenuTest(unittest.TestCase):
+    def test_detail_requires_matching_title_and_course(self):
+        nodes = [button("메뉴 상세"), Element("node", {"class": "android.widget.TextView", "text": "A:한식"}),
+                 Element("node", {"class": "android.widget.TextView", "text": "우동"}),
+                 Element("node", {"class": "android.widget.Image", "text": "우동", "bounds": "[107,304][976,1049]"})]
+        self.assertEqual(photo_region(nodes, "우동", "A:한식"), (107, 304, 976, 1049))
+        self.assertIsNone(photo_region(nodes, "우동", "B:일품"))
+        self.assertIsNone(photo_region(nodes, "떡국", "A:한식"))
+        self.assertIsNone(photo_region(nodes + [nodes[-1]], "우동", "A:한식"))
+
+    def test_never_publish_full_screen_or_empty_photo(self):
+        screen = Image.new("RGB", (1080, 2400), "white")
+        self.assertIsNone(meal_jpeg(screen, (107, 304, 976, 1049)))
+        screen.paste("#cc6222", (300, 490, 780, 830))
+        self.assertIsNone(meal_jpeg(screen, (0, 0, 1080, 2400)))
+        for region in [(107, 304, 976, 1049), (212, 458, 868, 894)]:
+            self.assertTrue(meal_jpeg(screen, region).startswith("/9j/"))
+
     def test_courses(self):
         cards = parse_cards([
             button("메뉴"), button("오늘 1.1"),

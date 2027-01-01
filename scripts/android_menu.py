@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
+import base64
 import json
 import msvcrt
 import os
@@ -11,7 +12,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
            or Path(os.environ["LOCALAPPDATA"]) / "Android" / "Sdk")
@@ -85,7 +86,35 @@ def selected(node, image):
                if color == (235, 235, 235)) > patch.width * patch.height * .45
 
 
-def parse_cards(nodes):
+def photo_region(nodes, title, course):
+    # Never guess from screen coordinates. Require the detail heading, caption and course.
+    text = {label(n) for n in nodes if n.get("class", "").endswith(".TextView")}
+    images = [n for n in nodes if n.get("class", "").endswith(".Image") and label(n) == title]
+    if (title not in text or course not in text or len(images) != 1 or
+            not any(label(n) == "메뉴 상세" for n in nodes)):
+        return None
+    return bounds(images[0])
+
+
+def meal_jpeg(frame, region):
+    x, y, r, b = region
+    if not (0 < x < r < frame.width and frame.height * .09 < y < b < frame.height * .5
+            and r-x >= frame.width * .45 and .85 < (r-x)/(b-y) < 2.4):
+        return None
+    crop = frame.crop(region).convert("RGB")
+    # A white background around a coloured dish is expected. Reject loading and overlay states.
+    sample = crop.resize((96, 64))
+    if (ImageStat.Stat(sample).stddev[0] < 16 or
+            sum(max(p)-min(p) > 36 for p in sample.get_flattened_data()) < 120 or
+            any(min(sample.getpixel(p)) < 240 for p in [(0,0),(95,0),(0,63),(95,63)])):
+        return None
+    stream = BytesIO()
+    crop.thumbnail((900, 600))
+    crop.save(stream, "JPEG", quality=90, optimize=True)
+    return base64.b64encode(stream.getvalue()).decode("ascii")
+
+
+def parse_cards(nodes, targets=None):
     result = {}
     for node in nodes:
         text = label(node)
@@ -100,6 +129,8 @@ def parse_cards(nodes):
         if (code in result or len(items) < 2 or not all(items)
                 or any(v in text for v in ("...", "…", "://", "@"))):
             raise Problem("코너 또는 반찬 목록이 불완전합니다.")
+        if targets is not None:
+            targets[code] = (node, match[1], match[2])
         result[code] = {"courseType": code, "name": items[0],
                         "components": [{"name": item} for item in items]}
     return [result[k] for k in sorted(result)]
@@ -130,22 +161,66 @@ class Reader:
                      "-c", "android.intent.category.LAUNCHER", "-n", activity)
             time.sleep(2)
 
+    def screen(self):
+        if not self.foreground():
+            return []
+        xml = self.run("exec-out", "uiautomator", "dump", "/dev/tty")
+        if "<hierarchy" not in xml or "</hierarchy>" not in xml:
+            return []
+        root = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>")+12])
+        nodes = [n for n in root.iter("node") if n.get("package") == PACKAGE]
+        if any(n.get("password") == "true" or label(n) == "로그인" for n in nodes):
+            raise Problem(LOGIN)
+        return nodes
+
     def home(self, attempts=4):
         for _ in range(attempts):
-            if self.foreground():
-                xml = self.run("exec-out", "uiautomator", "dump", "/dev/tty")
-                if "<hierarchy" in xml and "</hierarchy>" in xml:
-                    root = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>")+12])
-                    nodes = [n for n in root.iter("node") if n.get("package") == PACKAGE]
-                    if any(n.get("password") == "true" or label(n) == "로그인" for n in nodes):
-                        raise Problem(LOGIN)
-                    if any(label(n) == "오늘의메뉴" for n in nodes):
-                        self.buttons = [n for n in nodes if n.get("class") == "android.widget.Button"
-                                        and n.get("enabled") == "true"]
-                        self.nodes = nodes
-                        return
+            nodes = self.screen()
+            if any(label(n) == "오늘의메뉴" for n in nodes):
+                self.buttons = [n for n in nodes if n.get("class") == "android.widget.Button"
+                                and n.get("enabled") == "true"]
+                self.nodes = nodes
+                return
+            if any(label(n) == "메뉴 상세" for n in nodes) and self.foreground():
+                self.run("shell", "input", "keyevent", "KEYCODE_BACK")
             time.sleep(.7)
         raise Problem(LOGIN)
+
+    def capture(self, node, title, course):
+        x, y = center(node)
+        if not x or not y or not self.foreground():
+            return None
+        self.run("shell", "input", "tap", str(x), str(y))
+        time.sleep(.65)
+        try:
+            for _ in range(2):
+                nodes = self.screen()
+                region = photo_region(nodes, title, course)
+                if region:
+                    frame = self.picture()
+                    if photo_region(self.screen(), title, course) != region:
+                        return None
+                    return meal_jpeg(frame, region)
+                time.sleep(.45)
+            return None
+        finally:
+            self.home()
+
+    def photos(self, today, day, cards):
+        photos = {}
+        for card in cards:
+            targets = {}
+            if parse_cards(self.buttons, targets) != cards:
+                break
+            image = self.picture()
+            if not all(selected(n, image) for n in (self.calendar(today)[day],
+                       self.button("대표식당 멀티캠퍼스"), self.button("점심"))):
+                break
+            code = card["courseType"]
+            photo = self.capture(*targets[code])
+            if photo:
+                photos[code] = photo
+        return photos
 
     def button(self, name):
         matches = [n for n in self.buttons if label(n) == name]
@@ -205,7 +280,7 @@ class Reader:
 
     def collect(self):
         today = datetime.now(KST).date()
-        days = {}
+        days, photos = {}, {}
         # A WebView left open overnight can still be showing yesterday's calendar.
         try:
             self.calendar(today)
@@ -245,8 +320,11 @@ class Reader:
                 image = self.picture()
             else:
                 raise Problem("점심 메뉴 또는 미운영 안내를 확인하지 못했습니다.")
-            days[day.strftime("%Y%m%d")] = cards
-        return days
+            key = day.strftime("%Y%m%d")
+            days[key] = cards
+            if cards:
+                photos[key] = self.photos(today, day, cards)
+        return days, photos
 
 
 def main(action):
@@ -259,7 +337,8 @@ def main(action):
     app.open()
     app.home(6)
     app.button("대표식당 멀티캠퍼스")
-    return {"running": True, "days": app.collect()}
+    days, photos = app.collect()
+    return {"running": True, "days": days, "photos": photos}
 
 
 if __name__ == "__main__":

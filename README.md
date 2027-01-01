@@ -21,7 +21,7 @@ Windows 작업 스케줄러의 `WelstoryLunchBotSync`는 평일 오전 8시 30�
 
 Windows의 Android SDK 위치는 `ANDROID_HOME`, `ANDROID_SDK_ROOT`, 기본 `%LOCALAPPDATA%\Android\Sdk` 순으로 확인합니다. Android Emulator와 Platform Tools, Google Play 지원 Android 15 가상 기기 `LunchBot_API35`, 공식 웰스토리플러스 앱과 로그인 상태가 필요합니다. 아래의 `node --run setup:ocr`로 준비한 Python과 Pillow를 함께 사용합니다.
 
-공식 앱의 표시 텍스트와 선택 표시만 읽습니다. 화면 이미지와 화면 구조는 메모리에서만 처리합니다. 앱의 화면 구성이나 색상이 바뀌거나 날짜, 식당, 점심, 코너가 확인되지 않으면 새 자료를 게시용 저장소에 쓰지 않습니다. 예약 실행 전에 PC에서 Windows 사용자 세션이 열려 있어야 합니다. GitHub 게시에는 에뮬레이터가 필요하지 않습니다.
+공식 앱의 표시 텍스트와 선택 표시만 읽습니다. 전체 화면과 화면 구조는 메모리에서만 처리합니다. 메뉴 상세의 사진 영역만 JPEG로 변환해 이 공개 저장소의 [menu-photos 브랜치](https://github.com/HypePenguin/welstory-mattermost-bot/tree/menu-photos)에 저장합니다. 이 사진은 누구나 볼 수 있고 커밋 이력에 남습니다. 앱의 화면 구성이나 색상이 바뀌거나 날짜, 식당, 점심, 코너가 확인되지 않으면 새 자료를 게시용 저장소에 쓰지 않습니다. 예약 실행 전에 PC에서 Windows 사용자 세션이 열려 있어야 합니다. GitHub 게시에는 에뮬레이터가 필요하지 않습니다.
 
 ### 10층 식단 이미지 등록
 
@@ -29,13 +29,13 @@ Windows의 Android SDK 위치는 `ANDROID_HOME`, `ANDROID_SDK_ROOT`, 기본 `%LO
 2. **원본 이미지 보기**로 시작일의 연도와 월요일, 각 칸을 대조합니다. 주황색은 인식 신뢰도가 낮은 칸입니다. 다른 칸과 누락된 줄도 확인하고 메뉴를 한 줄씩 고칩니다. 브런치는 기존 MM 카드의 샌드위치 항목에 들어갑니다.
 3. **확인 후 저장**을 누르면 같은 주 5일을 교체하고 다른 주의 남은 일정은 유지합니다. 빈 날짜는 메뉴 없음으로 확정되며 전부 빈 주는 저장할 수 없습니다. 저장 자체는 MM으로 보내지 않습니다. 정정할 때는 같은 주 이미지를 다시 선택해 수정합니다.
 
-원본은 PC 메모리에서 처리하며 서버에 이미지 파일로 보관하지 않습니다. 날짜와 메뉴는 기존 비공개 저장소의 Actions 변수 `LUNCH_FLOOR10_CACHE`와 이 PC의 `.local/floor10.json`에 저장됩니다. 같은 줄에서 고친 단어는 이 PC의 `.local/ocr-words.json`에 보관해 다음 인식 때 보정합니다.
+원본은 PC 메모리에서 처리하며 서버에 이미지 파일로 보관하지 않습니다. 날짜와 메뉴는 기존 공개 저장소의 Actions 변수 `LUNCH_FLOOR10_CACHE`와 이 PC의 `.local/floor10.json`에 저장됩니다. 같은 줄에서 고친 단어는 이 PC의 `.local/ocr-words.json`에 보관해 다음 인식 때 보정합니다.
 
 다른 PC에서는 Windows x64, Python 3.14, Node.js 24를 준비하고 프로젝트에서 `node --run setup:ocr`을 한 번 실행합니다. [PaddleOCR 한국어 인식 모델](https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/tree/5c6f574b8e2230adf4287b33e736d71b9fabd28e)과 문자 목록을 내려받아 SHA-256을 검증합니다. OCR 엔진은 예약 게시 환경에 설치할 필요가 없습니다.
 
 ### 개발 환경에서 관제 프로그램 실행
 
-아래 로컬 설치를 마친 뒤 GitHub CLI에서 해당 비공개 저장소를 사용할 수 있도록 인증합니다. `gh`가 PATH에 있으면 `node scripts/dashboard.ts`로도 열 수 있습니다. 다른 경로를 쓰려면 환경 변수 `LUNCH_GH`에 지정합니다. 저장소 소유자와 ID는 `scripts/local.ts`와 `scripts/sync.ts`에 지정돼 있습니다.
+아래 로컬 설치를 마친 뒤 GitHub CLI에서 해당 공개 저장소를 사용할 수 있도록 인증합니다. `gh`가 PATH에 있으면 `node scripts/dashboard.ts`로도 열 수 있습니다. 다른 경로를 쓰려면 환경 변수 `LUNCH_GH`에 지정합니다. 저장소 소유자와 ID는 `scripts/local.ts`와 `scripts/sync.ts`에 지정돼 있습니다.
 
 Windows 실행 파일을 다시 빌드할 때는 `.local/bin/`에 Node.js 24의 `node.exe`와 GitHub CLI의 `gh.exe`를 준비하고 프로젝트 폴더에서 PowerShell로 아래 명령을 실행합니다. 실행 파일, 설정, 인증 기록, 테마 파일은 Git에서 제외합니다.
 
@@ -73,7 +73,7 @@ npm run typecheck
 
 ## 카드 구성
 
-20층 멀티캠퍼스의 `BB` 코스는 🍚 A:한식으로, `CC` 코스는 🍴 B:일품으로 표시합니다. 앱에서 코너별 첫 음식을 대표 메뉴로 사용하고 나머지는 반찬으로 표시합니다. 같은 날짜와 코너에 같은 대표 메뉴의 사진 주소가 이미 있으면 유지합니다. 새 사진 주소는 앱 화면에서 얻을 수 없어 신규 메뉴는 텍스트만 표시합니다.
+20층 멀티캠퍼스의 `BB` 코스는 🍚 A:한식으로, `CC` 코스는 🍴 B:일품으로 표시합니다. 앱에서 코너별 첫 음식을 대표 메뉴로 사용하고 나머지는 반찬으로 표시합니다. 날짜와 코너를 확인하고 상세 제목과 사진 이름이 일치할 때만 음식 사진을 추출합니다. 코너별 사진은 고정된 GitHub 원본 URL로 관제와 MM 카드에 표시합니다. 사진이 없거나 업로드가 실패하면 같은 날짜·코너·대표 메뉴의 기존 주소를 유지하고, 사용할 사진이 없으면 텍스트만 보냅니다. MM 봇 토큰은 필요하지 않습니다.
 
 10층 공존식단은 멀티캠퍼스의 직접 등록 자료를 사용합니다. 메뉴가 없으면 20층은 그대로 보내고 10층은 *오늘 메뉴 정보 없음*으로 표시합니다.
 
@@ -84,7 +84,7 @@ npm run typecheck
 GitHub Actions에서 **평일 오전 9시(한국 시간)**에 게시합니다. GitHub 호스팅 실행기의 웰스토리 로그인 요청이 HTTP 403으로 거절되어, 20층은 PC에서 미리 동기화한 식단을 사용합니다.
 
 1. PC의 `node scripts/sync.ts`가 공식 앱에서 오늘부터 9일간 평일의 점심을 읽습니다. 예약 작업도 같은 코드를 사용합니다. GitHub CLI가 PATH에 없으면 실행 파일 경로를 첫 인수로 지정합니다.
-2. 식당과 날짜를 검증하고 비공개 저장소의 Actions 변수 `LUNCH_MENU_CACHE`를 읽어 변경이 있을 때만 한 번에 갱신합니다. GitHub CLI에 해당 저장소의 변수 읽기·쓰기 권한이 필요합니다. 기존 코너가 사라지면 저장을 중단하므로 앱에서 실제 변경 여부를 확인하세요.
+2. 식당과 날짜를 검증하고 공개 저장소의 Actions 변수 `LUNCH_MENU_CACHE`를 읽어 변경이 있을 때만 한 번에 갱신합니다. GitHub CLI에 해당 저장소의 콘텐츠 및 변수 읽기·쓰기 권한이 필요합니다. 기존 코너가 사라지면 저장을 중단하므로 앱에서 실제 변경 여부를 확인하세요.
 3. GitHub Actions가 한국 시간 기준 오늘의 식당 ID와 날짜를 대조하고, 저장된 10층 식단과 함께 카드 메시지 한 건을 웹훅에 보냅니다. 양쪽 식단이 모두 비어 있으면 게시를 건너뛰고, 20층 동기화 자료에서 날짜가 누락되었거나 식당이 다르면 오류로 종료합니다.
 
 게시 시각에 PC가 꺼져 있어도 동기화한 날짜는 전송할 수 있습니다. 20층 식단의 변경 사항은 다음 동기화부터 반영됩니다. GitHub 실행 대기열에 따라 실제 게시 시각이 늦어질 수 있습니다.
@@ -92,7 +92,7 @@ GitHub Actions에서 **평일 오전 9시(한국 시간)**에 게시합니다. G
 ## GitHub Actions에서 테스트
 
 1. Mattermost에서 `점심봇테스트용` 채널에 고정된 Incoming Webhook을 만듭니다. 서버에서 웹훅 표시 이름 재정의를 허용하면 `오늘의 점심봇`으로 표시됩니다. [Mattermost Incoming Webhook](https://docs.mattermost.com/developers/integrate/webhooks/incoming)
-2. 비공개 GitHub 저장소에 이 프로젝트를 추가합니다. Actions Secrets에 테스트용 `MATTERMOST_WEBHOOK_URL`을 등록합니다. Actions Variables에 `WELSTORY_RESTAURANT_ID=REST000133`을 등록하고, 처음 설치할 때만 `LUNCH_MENU_CACHE`를 `{"restaurantId":"REST000133","days":{}}`로 초기화한 후 PC에서 수집합니다. Mattermost가 사내망에서 운영된다면 러너가 웹훅 주소에 연결할 수 있어야 합니다.
+2. 공개 GitHub 저장소에 이 프로젝트를 추가합니다. 커밋과 Actions 실행 기록은 공개되므로 계정 정보와 웹훅을 코드, 로그, Variables에 넣지 마세요. Actions Secrets에 테스트용 `MATTERMOST_WEBHOOK_URL`을 등록합니다. Actions Variables에 `WELSTORY_RESTAURANT_ID=REST000133`을 등록하고, 처음 설치할 때만 `LUNCH_MENU_CACHE`를 `{"restaurantId":"REST000133","days":{}}`로 초기화한 후 PC에서 수집합니다. Mattermost가 사내망에서 운영된다면 러너가 웹훅 주소에 연결할 수 있어야 합니다.
 3. 기본 브랜치의 **Actions → Mattermost Lunch Bot → Run workflow**에서 `preview`로 메뉴를 확인한 뒤 `send`로 테스트 채널에 게시합니다. `sample` 모드는 계정과 웹훅 없이 실행됩니다.
 4. 평일 오전 9시(KST)에 테스트 채널로 자동 게시하려면 Actions Variables에 `LUNCH_SCHEDULE_ENABLED=true`를 등록합니다. 자동 게시를 일시 중지하려면 `false`로 바꿉니다. [GitHub Actions 예약 및 수동 실행](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 

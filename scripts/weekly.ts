@@ -100,7 +100,7 @@ async function remoteSaved() {
 
 export async function publishWeek(week: Week) {
   const repo = JSON.parse(await run(gh, ["api","repos/"+repository]));
-  if (repo.id !== 1519280508 || !repo.private) throw Error("저장소 정보 확인 필요");
+  if (repo.id !== 1519280508 || repo.full_name !== repository) throw Error("저장소 정보 확인 필요");
   const {payload, count} = mergeWeek(readSaved(await remoteSaved()), week);
   await run(gh, ["variable","set",variable,"--repo",repository], payload);
   if (await remoteSaved() !== payload) throw Error("저장 결과 확인 실패");
