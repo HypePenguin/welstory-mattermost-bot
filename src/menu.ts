@@ -74,14 +74,14 @@ function welstoryCard(menu: LunchMenu): Attachment {
 const categories = { 도시락: "🍱", 샌드위치: "🥪", 샐러드: "🥗" };
 export type GongjonMenu = Partial<Record<keyof typeof categories, string[]>>;
 
-function gongjonCard(menu: GongjonMenu, testDate: boolean): Attachment {
+function gongjonCard(menu: GongjonMenu): Attachment {
   const lines: string[] = [];
   for (const name of Object.keys(categories) as (keyof typeof categories)[]) {
     const dishes = menu[name]?.map(markdown).filter(Boolean).join(" · ");
     if (dishes) lines.push(`${categories[name]} **${name}:** ${dishes}`);
   }
   const title = "🏢 10층 공존식단";
-  const text = lines.join("\n") || (testDate ? "*메뉴 정보 없음*" : "*오늘 메뉴 정보 없음*");
+  const text = lines.join("\n") || "*오늘 메뉴 정보 없음*";
   return { title, text, color: "#F39C12", fallback: `${title} — ${text}` };
 }
 
@@ -89,12 +89,11 @@ export function formatLunchMessage(
   date: string,
   menus: readonly LunchMenu[],
   gongjon: GongjonMenu = {},
-  testDate = false,
 ): LunchPost {
   const courses = menus.toSorted((a, b) => (a.courseType ?? "").localeCompare(b.courseType ?? ""));
   return {
-    text: `### 🍽️ ${testDate ? "싸밥 (테스트)" : "오늘의 싸밥"}\n📅 **${displayDate(date)}**`,
-    attachments: [...courses.map(welstoryCard), gongjonCard(gongjon, testDate)],
+    text: `### 🍽️ 오늘의 싸밥\n📅 **${displayDate(date)}**`,
+    attachments: [...courses.map(welstoryCard), gongjonCard(gongjon)],
   };
 }
 

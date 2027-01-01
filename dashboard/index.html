@@ -375,8 +375,7 @@ async function previewSelected(){
       return;
     }
     renderCards(byId('outgoing'),result.cards,result.source);
-    set('sendWarning',(result.testDate?'다른 날짜의 식단은 ‘싸밥 (테스트)’로 표시됩니다. ':'')+
-      '예약과 별개로 지금 한 번 게시합니다. 2분 안에 전송을 확정하세요.');
+    set('sendWarning','예약과 별개로 지금 한 번 게시합니다. 2분 안에 전송을 확정하세요.');
     set('confirm',dayLabel(date)+' 전송');
     draft={id:result.id,date};
     confirmSend.disabled=false;

@@ -21,10 +21,10 @@ export function manualSender(request: typeof fetch = fetch, now = () => new Date
       if (!menus.length && !Object.values(extra ?? {}).some(items => items.some(item => item.trim()))) {
         return { error: "선택한 날짜에 등록된 중식이 없습니다." };
       }
-      const post = formatLunchMessage(date, menus, extra, date !== createdOn);
+      const post = formatLunchMessage(date, menus, extra);
       const id = randomUUID();
       pending = { id, date, createdOn, until: time.getTime() + 120_000, hook, post };
-      return { id, date, testDate: date !== createdOn, cards: post.attachments };
+      return { id, date, cards: post.attachments };
     },
     async send(id: string, date: string) {
       const draft = pending;

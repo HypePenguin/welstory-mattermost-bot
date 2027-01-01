@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { manualSender } from "../scripts/manual.ts";
+import { formatLunchMessage } from "../src/menu.ts";
 
 function setup(ok = true) {
   const calls = [];
@@ -66,21 +67,24 @@ test("웹훅 오류 시 자동 재전송하지 않고 주소를 노출하지 않
   assert.equal(calls.length, 1);
 });
 
-test("다른 날짜의 테스트는 선택 날짜와 최종 확인이 일치할 때만 한 번 전송한다", async () => {
+test("선택 날짜와 최종 확인이 일치할 때만 자동 게시와 같은 형식으로 한 번 전송한다", async () => {
   const { prepare, send, calls } = setup();
   const past = prepare("20261229");
-  const next = prepare("20270105", [{ name: "닭곰탕", components: [] }], {도시락:["떡볶이"]});
+  const menus = [{ name: "닭곰탕", components: [] }];
+  const extra = {도시락:["떡볶이"]};
+  const next = prepare("20270105", menus, extra);
   assert.ok(past.id && next.id);
-  assert.equal(next.testDate, true);
   assert.ok((await send(past.id, past.date)).error);
   assert.ok((await send(next.id, past.date)).error);
   assert.equal(calls.length, 0);
   assert.match((await send(next.id, next.date)).message, /2027년 01월 05일/);
   assert.ok((await send(next.id, next.date)).error);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].text, /싸밥 \(테스트\)/);
+  const scheduled = formatLunchMessage(next.date, menus, extra);
+  assert.equal(calls[0].text, scheduled.text);
+  assert.deepEqual(calls[0].attachments, JSON.parse(JSON.stringify(scheduled.attachments)));
+  assert.equal(calls[0].text.split("\n")[0], "### 🍽️ 오늘의 싸밥");
   assert.match(calls[0].text, /2027년 01월 05일 \(화\)/);
-  assert.doesNotMatch(calls[0].text, /오늘/);
   assert.match(calls[0].attachments[0].text,/닭곰탕/);
   assert.match(calls[0].attachments.at(-1).text,/떡볶이/);
 });
@@ -90,5 +94,6 @@ test("이전 날짜도 선택해서 보낼 수 있다", async () => {
   const past = prepare("20261229");
   assert.ok((await send(past.id, past.date)).message);
   assert.match(calls[0].text, /2026년 12월 29일/);
-  assert.doesNotMatch(calls[0].attachments.at(-1).text, /오늘/);
+  assert.equal(calls[0].text.split("\n")[0], "### 🍽️ 오늘의 싸밥");
+  assert.equal(calls[0].attachments.at(-1).text, "*오늘 메뉴 정보 없음*");
 });
