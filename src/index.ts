@@ -1,6 +1,6 @@
 import { localSaved, lunch10, sourceFor } from "./uploaded.ts";
 import { parseWebhookUrl, postLunch } from "./mattermost.ts";
-import { formatLunchMessage, preview, seoulDate, type LunchMenu } from "./menu.ts";
+import { formatLunchMessage, preview, type LunchMenu } from "./menu.ts";
 import { connectWelstory, fetchLunch, listRestaurants } from "./welstory.ts";
 
 function required(name: string): string {
@@ -32,7 +32,18 @@ async function main([mode = "--preview", ...rest]: string[]) {
     throw new Error("실행 옵션을 확인하세요. --sample, --list-restaurants, --preview, --send 중 하나를 사용하세요.");
   }
 
-  const date = seoulDate();
+  // One-off delivery on Saturday, using Monday's saved cards.
+  const date = "20270104";
+  if (mode === "--send") {
+    const target = Date.parse("2027-01-02T09:00:00+09:00");
+    const delay = target - Date.now();
+    if (delay > 12 * 60_000) throw Error("예약 대기 시간이 너무 깁니다.");
+    while (Date.now() < target) {
+      await new Promise(resolve => setTimeout(resolve, Math.max(1, target - Date.now())));
+    }
+    if (Date.now() >= target + 15 * 60_000) throw Error("일회성 발송 시각이 지났습니다.");
+  }
+  if (!process.env.LUNCH_MENU_CACHE) throw Error("식단 저장값이 없습니다.");
   if (mode === "--sample") {
     const sample = formatLunchMessage(date, [
       {
@@ -70,11 +81,8 @@ async function main([mode = "--preview", ...rest]: string[]) {
   const saved = localSaved();
   const menus = await todayMenus(restaurantId, date);
   const gongjon = lunch10(date, restaurantId, saved);
+  if (!menus.length && !gongjon) throw Error("월요일 식단이 없습니다.");
   console.log(date, "10층", sourceFor(saved, date), gongjon ? "식단 확인" : "메뉴 정보 없음");
-  if (!menus.length && !gongjon) {
-    console.log(`${date}에 등록된 중식 메뉴가 없어 게시를 건너뜁니다.`);
-    return;
-  }
 
   const message = formatLunchMessage(date, menus, gongjon);
   if (!webhook) {

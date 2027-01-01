@@ -1,57 +1,60 @@
 name: Mattermost Lunch Bot
-run-name: 점심봇 · ${{ github.event_name == 'schedule' && '예약 실행' || inputs.mode == 'send' && '수동 게시' || inputs.mode == 'sample' && '샘플 확인' || '미리보기' }}
+run-name: "1월 2일 오전 9시 KST · 1월 4일 식단 · ${{ inputs.mode }}"
 
 on:
-  schedule:
-    # UTC 00:00 = KST 09:00
-    - cron: '0 0 * * 1-5'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'sample (샘플), preview (조회만), send (전송)'
+        description: 1월 4일 식단
         type: choice
-        options:
-          - sample
-          - preview
-          - send
+        options: [preview, send]
         default: preview
 
 permissions:
   contents: read
 
-concurrency:
-  group: mattermost-lunch
-  cancel-in-progress: false
-
 jobs:
-  lunch:
-    if: github.event_name == 'workflow_dispatch' || (github.event.schedule == '0 0 * * 1-5' && vars.LUNCH_SCHEDULE_ENABLED == 'true')
+  preview:
+    if: github.ref == 'refs/heads/one-off/lunch-20270102' && github.actor == 'HypePenguin' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
-          package-manager-cache: false
-
-      - name: Show sample menu
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'sample'
-        run: node src/index.ts --sample
-
-      - name: Fetch or post lunch menu
-        if: github.event_name == 'schedule' || inputs.mode != 'sample'
+      - name: Monday menu
         env:
-          RUN_MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
+          RUN_MODE: preview
           LUNCH_MENU_CACHE: ${{ vars.LUNCH_MENU_CACHE }}
           LUNCH_FLOOR10_CACHE: ${{ vars.LUNCH_FLOOR10_CACHE }}
           WELSTORY_RESTAURANT_ID: ${{ vars.WELSTORY_RESTAURANT_ID }}
-          MATTERMOST_WEBHOOK_URL: ${{ (github.event_name == 'schedule' || inputs.mode == 'send') && secrets.MATTERMOST_WEBHOOK_URL || '' }}
         run: |
-          if [ -z "$LUNCH_MENU_CACHE" ]; then
-            echo "에뮬레이터에서 수집한 식단이 없습니다."
-            exit 1
-          fi
+          test -n "$LUNCH_MENU_CACHE"
+          node src/index.ts "--$RUN_MODE"
+
+  lunch:
+    needs: preview
+    if: inputs.mode == 'send' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: lunch-test-20270102-0900-kst
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - name: Monday menu
+        env:
+          RUN_MODE: ${{ inputs.mode }}
+          LUNCH_MENU_CACHE: ${{ vars.LUNCH_MENU_CACHE }}
+          LUNCH_FLOOR10_CACHE: ${{ vars.LUNCH_FLOOR10_CACHE }}
+          WELSTORY_RESTAURANT_ID: ${{ vars.WELSTORY_RESTAURANT_ID }}
+          MATTERMOST_WEBHOOK_URL: ${{ inputs.mode == 'send' && secrets.MATTERMOST_WEBHOOK_URL || '' }}
+        run: |
+          test -n "$LUNCH_MENU_CACHE"
           node src/index.ts "--$RUN_MODE"
