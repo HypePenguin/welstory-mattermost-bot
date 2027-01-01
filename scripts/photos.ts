@@ -51,7 +51,9 @@ export async function publishPhotos(days: Days, photos: Photos, api: Api) {
     const blob = await api("/git/blobs", "POST", { encoding: "base64", content: jpeg });
     tree.push({ path, type: "blob", mode: "100644", sha: id(blob.sha) });
   }
-  const next = id((await api("/git/trees", "POST", { base_tree: base, tree })).sha);
+  // GitHub may not have an addressable tree object for an empty branch.
+  const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+  const next = id((await api("/git/trees", "POST", { base_tree: base === emptyTree ? undefined : base, tree })).sha);
   let revision = parent;
   if (next !== base) {
     const author = { name: "HypePenguin", email: "144550420+HypePenguin@users.noreply.github.com" };

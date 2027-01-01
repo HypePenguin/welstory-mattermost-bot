@@ -56,3 +56,24 @@ test("Do not overwrite existing images on upload failure or unrelated repository
   }));
   assert.equal(days[date][0].imageUrl, "old");
 });
+
+test("Repopulate an empty photo branch without using the missing empty tree as a base", async () => {
+  const empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+  const old = "b".repeat(40);
+  const days = { [date]: [{ courseType: "BB" }] };
+  const calls = [];
+  await publishPhotos(days, shots, async (path, method, data) => {
+    if (!path) return info;
+    if (path.includes("matching-refs")) return [{ ref: "refs/heads/menu-photos", object: { sha: old } }];
+    if (path.endsWith("/" + old)) return { tree: { sha: empty } };
+    if (path.endsWith("/trees")) calls.push(data.base_tree);
+    if (path.endsWith("/commits")) calls.push(data.parents);
+    if (method === "PATCH") {
+      calls.push([path, data.force]);
+      return { object: { sha: version } };
+    }
+    return { sha: version };
+  });
+  assert.deepEqual(calls, [undefined, [old], ["/git/refs/heads/menu-photos", false]]);
+  assert.equal(days[date][0].imageUrl, url);
+});
