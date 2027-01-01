@@ -41,20 +41,17 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'sample'
         run: node src/index.ts --sample
 
-      - name: Install and check dependencies
-        if: vars.LUNCH_MENU_CACHE == '' && inputs.mode != 'sample'
-        run: |
-          npm run setup
-          npm run typecheck
-
       - name: Fetch or post lunch menu
         if: github.event_name == 'schedule' || inputs.mode != 'sample'
         env:
           RUN_MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
           LUNCH_MENU_CACHE: ${{ vars.LUNCH_MENU_CACHE }}
           LUNCH_FLOOR10_CACHE: ${{ vars.LUNCH_FLOOR10_CACHE }}
-          WELSTORY_ID: ${{ vars.LUNCH_MENU_CACHE == '' && secrets.WELSTORY_ID || '' }}
-          WELSTORY_PW: ${{ vars.LUNCH_MENU_CACHE == '' && secrets.WELSTORY_PW || '' }}
           WELSTORY_RESTAURANT_ID: ${{ vars.WELSTORY_RESTAURANT_ID }}
           MATTERMOST_WEBHOOK_URL: ${{ (github.event_name == 'schedule' || inputs.mode == 'send') && secrets.MATTERMOST_WEBHOOK_URL || '' }}
-        run: node src/index.ts "--$RUN_MODE"
+        run: |
+          if [ -z "$LUNCH_MENU_CACHE" ]; then
+            echo "에뮬레이터에서 수집한 식단이 없습니다."
+            exit 1
+          fi
+          node src/index.ts "--$RUN_MODE"

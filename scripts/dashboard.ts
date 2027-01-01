@@ -5,11 +5,10 @@ import { createServer, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { parseEnv, promisify } from "node:util";
 import { gh, lastCheck, record, repository } from "./local.ts";
-import { dashboardAccount } from "./account.ts";
-import { WelstoryDenied } from "../src/welstory.ts";
+import { collect, emulatorStatus, readSnapshot } from "./sync.ts";
 import { manualSender } from "./manual.ts";
 import { parseWebhookUrl } from "../src/mattermost.ts";
-import { localSaved, readSaved, variable, sourceFor, lunch10 } from "../src/uploaded.ts";
+import { localSaved, readSaved, variable, sourceFor, lunch10, multicampus } from "../src/uploaded.ts";
 import { recognize, publishWeek, learn } from "./weekly.ts";
 import { floor10Calendar } from "./floor10.ts";
 import { formatLunchMessage, seoulDate, type LunchMenu } from "../src/menu.ts";
@@ -30,8 +29,6 @@ function theme() {
 let busy = false;
 let lastContact = Date.now();
 const sender = manualSender();
-const account = dashboardAccount(preferences, sender.discard);
-let saved = localSaved();
 let draft: (Awaited<ReturnType<typeof recognize>> & {id: string}) | undefined;
 
 async function body(req: IncomingMessage, limit: number) {
@@ -47,13 +44,20 @@ async function body(req: IncomingMessage, limit: number) {
 
 async function previewToday() {
   const date = seoulDate();
-  const { profile, menus } = await account.lunch(date);
-  if (!menus) return { error: "설정한 식당을 웰스토리 즐겨찾기에서 확인하세요." };
+  sender.discard();
   const settings = parseEnv(readFileSync(".env", "utf8"));
-  const extra = lunch10(date, settings.WELSTORY_RESTAURANT_ID?.trim() ?? "", saved);
+  const remote = await github("actions/variables?per_page=100");
+  const values = Object.fromEntries(remote.variables.map(({ name, value }: { name: string; value: string }) => [name, value]));
+  if (settings.WELSTORY_RESTAURANT_ID?.trim() !== multicampus || values.WELSTORY_RESTAURANT_ID !== multicampus) {
+    return { error: "멀티캠퍼스 식당 설정을 확인하세요." };
+  }
+  const menus = values.LUNCH_MENU_CACHE && readSnapshot(values.LUNCH_MENU_CACHE).days[date];
+  if (!menus) return { error: "오늘의 20층 자료가 없습니다. 에뮬레이터를 실행해 주세요." };
+  const current = readSaved(values[variable]);
+  const extra = lunch10(date, multicampus, current);
   try {
     const hook = parseWebhookUrl(settings.MATTERMOST_WEBHOOK_URL ?? "");
-    return { ...sender.prepare(date, menus, extra, hook), restaurant: profile.restaurant, source: sourceFor(saved, date) };
+    return { ...sender.prepare(date, menus, extra, hook), restaurant: "멀티캠퍼스", source: sourceFor(current, date) };
   } catch {
     return { error: "이 PC의 Mattermost 웹훅 설정을 확인하세요." };
   }
@@ -86,10 +90,11 @@ interface WorkflowRun {
 }
 
 async function status() {
-  const [variables, history, task] = await Promise.all([
+  const [variables, history, task, emulator] = await Promise.all([
     github("actions/variables?per_page=100").catch(() => null),
     github("actions/workflows/lunch.yml/runs?per_page=5").catch(() => null),
     scheduler().catch(() => null),
+    emulatorStatus(),
   ]);
   const values = Object.fromEntries((variables?.variables ?? []).map(
     (item: { name: string; value: string }) => [item.name, item.value],
@@ -102,7 +107,6 @@ async function status() {
     parseEnv(readFileSync(".env", "utf8")).WELSTORY_RESTAURANT_ID?.trim() ?? "";
   const welstoryDates = Object.keys(days).sort();
   const current = values[variable] ? readSaved(values[variable]) : localSaved();
-  saved = current;
   const { dates, confirmed } = floor10Calendar(today, welstoryDates, restaurant, current);
   const calendar = dates.map(date => ({
     date, source: sourceFor(current, date),
@@ -116,7 +120,7 @@ async function status() {
       entry.display_title.startsWith("점심봇 · ") ? entry.display_title.slice(6) : "수동 실행",
   }));
   return {
-    today, calendar, confirmed, task, runs, sync: lastCheck("sync"),
+    today, calendar, confirmed, task, runs, emulator, sync: lastCheck("sync"),
     remote10: Boolean(values[variable] || (variables && !Object.keys(current.days).length)),
     manual: lastCheck("manual"),
     github: Boolean(variables && history), enabled: values.LUNCH_SCHEDULE_ENABLED === "true",
@@ -155,8 +159,7 @@ const server = createServer(async (req, res) => {
       return void res.end(JSON.stringify(await status()));
     }
     const confirmation = req.headers["x-lunch-confirm"];
-    const accountAction = ["/account", "/login", "/logout", "/refresh"].includes(req.url ?? "");
-    if (!accountAction && !["/sync", "/preview-today", "/send-today", "/ocr", "/save-week"].includes(req.url ?? "")) {
+    if (!["/emulator", "/preview-today", "/send-today", "/ocr", "/save-week"].includes(req.url ?? "")) {
       return void res.writeHead(404).end();
     }
     if (busy) return void res.writeHead(409).end();
@@ -173,16 +176,10 @@ const server = createServer(async (req, res) => {
         try { learn(draft.rows, week.rows); } catch { /* Optional local dictionary. */ }
         draft = undefined;
         sender.discard();
-        saved = localSaved();
         res.end(JSON.stringify({count}));
-      } else if (accountAction) {
-        const profile = await account.update(req.url!).catch(error => {
-          if (error instanceof WelstoryDenied) return null;
-          throw error;
-        });
-        res.end(JSON.stringify({ profile, denial: account.denial() }));
-      } else if (!account.active()) {
-        res.writeHead(401).end("{}");
+      } else if (req.url === "/emulator") {
+        sender.discard();
+        res.end(JSON.stringify(await collect()));
       } else if (req.url === "/preview-today") {
         res.end(JSON.stringify(await previewToday()));
       } else if (req.url === "/send-today") {
@@ -192,9 +189,6 @@ const server = createServer(async (req, res) => {
           catch { result.message += " 로컬 기록을 저장하지 못했습니다."; }
         }
         res.end(JSON.stringify(result));
-      } else {
-        const error = await account.sync();
-        res.end(JSON.stringify(error ? {error} : {message: "GitHub에 식단을 동기화했습니다."}));
       }
     } finally {
       busy = false;

@@ -1,49 +1,122 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseEnv, isDeepStrictEqual } from "node:util";
 import { seoulDate, type LunchMenu } from "../src/menu.ts";
-import { prepareLunchLookup, WelstoryDenied } from "../src/welstory.ts";
-import { checkLogin, gh, record, rememberDenial, repository } from "./local.ts";
+import { multicampus } from "../src/uploaded.ts";
+import { gh, record, repository } from "./local.ts";
 
-export async function sync(session?: Awaited<ReturnType<typeof checkLogin>>, cli = gh) {
-  const info = JSON.parse(execFileSync(cli, ["api", `repos/${repository}`], { encoding: "utf8", timeout: 20000 }));
-  if (!info.private || info.id !== 1519280508) {
-    throw new Error("비공개 저장소 정보가 일치하지 않습니다.");
-  }
+type Days = Record<string, LunchMenu[]>;
+type Snapshot = { restaurantId: string; days: Days };
+class CollectionError extends Error {}
 
-  const {client, restaurant} = session ?? await checkLogin();
-  if (!restaurant) throw new Error("웰스토리 즐겨찾기에서 식당을 확인하세요.");
-  const restaurantId = restaurant.id;
-  const lookup = await prepareLunchLookup(client, restaurantId);
-  const days: Record<string, LunchMenu[]> = {};
-  const start = Date.now();
-  for (let offset = 0; offset < 9; offset++) {
-    const now = new Date(start + offset * 86_400_000);
-    const weekday = new Date(now.getTime() + 9 * 3_600_000).getUTCDay();
-    if (weekday === 0 || weekday === 6) continue;
-    const date = seoulDate(now);
-    const { menus } = await lookup(date);
-    days[date] = menus.map(({ name, courseType, components, imageUrl }) => ({
-      name, courseType, imageUrl, components: components.map(dish => ({ name: dish.name })),
-    }));
-    console.log(date, menus.length);
-  }
-
-  // Publish the full range in one update so a failed lookup leaves the prior snapshot intact.
-  execFileSync(cli, ["variable", "set", "LUNCH_MENU_CACHE", "--repo", repository], {
-    input: JSON.stringify({ restaurantId, days }),
-    timeout: 20000,
+function run(file: string, args: string[], timeout: number, input?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, args, { timeout, windowsHide: true, maxBuffer: 2_000_000 },
+      (err, stdout) => err ? reject(err) : resolve(stdout));
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
   });
-  record("sync", true, "평일 식단 동기화 완료");
-  console.log("평일 식단 동기화 완료");
 }
 
-export function syncFailed(error: unknown) {
-  if (error instanceof WelstoryDenied) rememberDenial(error);
-  const message = error instanceof WelstoryDenied ? error.message : "GitHub 연결과 웰스토리 인증을 확인하세요.";
-  record("sync", false, message);
-  return message;
+async function android(action: "collect" | "status") {
+  const python = fileURLToPath(new URL("../.local/ocr/Scripts/python.exe", import.meta.url));
+  const script = fileURLToPath(new URL("./android_menu.py", import.meta.url));
+  try {
+    const raw = await run(python, ["-I", "-X", "utf8", script, action], action === "status" ? 12000 : 420000);
+    return JSON.parse(raw) as { error?: string; running?: boolean; foreground?: boolean; days?: Days };
+  } catch {
+    throw new CollectionError("에뮬레이터 연결과 PC의 Python 설치를 확인하세요.");
+  }
 }
 
-if (import.meta.main) sync(undefined, process.argv[2] || gh).catch(error => {
-  console.error(syncFailed(error));
-  process.exitCode = 1;
-});
+export function emulatorStatus() {
+  return android("status").catch(() => ({ error: "Android 연결 확인 필요" }));
+}
+
+export function readSnapshot(raw: string): Snapshot {
+  const saved = JSON.parse(raw);
+  if (saved.restaurantId !== multicampus || !saved.days || Array.isArray(saved.days) ||
+      typeof saved.days !== "object" || Object.entries(saved.days).some(([date, rows]) =>
+        !/^\d{8}$/.test(date) || !Array.isArray(rows))) {
+    throw new CollectionError("기존 20층 식단의 식당과 날짜를 확인하세요.");
+  }
+  return saved;
+}
+
+export function mergeMenus(saved: Snapshot, incoming: Days, now = new Date()) {
+  const days = { ...saved.days };
+  const allowed = new Set<string>();
+  for (let i = 0; i < 9; i++) {
+    const date = new Date(+now + i * 86400000);
+    if (![0, 6].includes(new Date(+date + 32400000).getUTCDay())) allowed.add(seoulDate(date));
+  }
+  if (saved.restaurantId !== multicampus || [...allowed].some(day => !Array.isArray(incoming[day]))) {
+    throw new CollectionError("평일 식단을 모두 확인하지 못했습니다. 앱의 달력을 확인하세요.");
+  }
+  let count = 0;
+  for (const [date, rows] of Object.entries(incoming)) {
+    const previous = days[date] ?? [];
+    const codes = new Set(rows.map(row => row.courseType));
+    if (!allowed.has(date) || codes.size !== rows.length || rows.some(row =>
+      !["BB", "CC"].includes(row.courseType ?? "") || !row.name || row.components.length < 2 ||
+      row.components[0].name !== row.name || row.components.some(item => !item.name.trim()))) {
+      throw new CollectionError("조회한 날짜 또는 코너 정보가 불완전합니다.");
+    }
+    if (previous.some(row => !codes.has(row.courseType))) {
+      throw new CollectionError(date + " 기존 식단에 있던 코너가 보이지 않아 저장을 중단했습니다.");
+    }
+    count += rows.length;
+    days[date] = rows.map(row => {
+      const old = previous.find(item => item.courseType === row.courseType && item.name === row.name);
+      if (!old) return row;
+      if (isDeepStrictEqual(old.components.map(item => item.name.trim()), row.components.map(item => item.name))) return old;
+      return old.imageUrl ? { ...row, imageUrl: old.imageUrl } : row;
+    });
+  }
+  // Retain recent history without growing the Actions variable indefinitely.
+  const cutoff = seoulDate(new Date(+now - 7 * 86400000));
+  for (const date of Object.keys(days)) if (date < cutoff) delete days[date];
+  return { snapshot: { restaurantId: multicampus, days }, count };
+}
+
+export async function collect(cli = gh) {
+  try {
+    const settings = parseEnv(readFileSync(new URL("../.env", import.meta.url), "utf8"));
+    if (settings.WELSTORY_RESTAURANT_ID?.trim() !== multicampus) {
+      throw new CollectionError("멀티캠퍼스 식당 설정을 확인하세요.");
+    }
+    const app = await android("collect");
+    if (!app.days) throw new CollectionError(app.error || "앱 식단을 확인할 수 없습니다.");
+    const api = async (path = "") => JSON.parse(await run(cli, ["api", "repos/" + repository + path], 20000));
+    const info = await api();
+    if (!info.private || info.id !== 1519280508 ||
+        (await api("/actions/variables/WELSTORY_RESTAURANT_ID")).value !== multicampus) {
+      throw new CollectionError("비공개 저장소와 식당 설정을 확인하세요.");
+    }
+    const read = async () => readSnapshot((await api("/actions/variables/LUNCH_MENU_CACHE")).value);
+    const before = await read();
+    const { snapshot, count } = mergeMenus(before, app.days);
+    const changed = !isDeepStrictEqual(snapshot, before);
+    if (changed) {
+      await run(cli, ["variable", "set", "LUNCH_MENU_CACHE", "--repo", repository], 20000, JSON.stringify(snapshot));
+      if (!isDeepStrictEqual(await read(), snapshot)) throw new CollectionError("GitHub 저장 결과를 다시 확인하세요.");
+    }
+    const message = "20층 평일 " + Object.keys(app.days).length + "일 조회 · 메뉴 " + count + "개 " +
+      (changed ? "저장 완료" : "확인 완료 · 변경 없음");
+    record("sync", true, message);
+    return { message };
+  } catch (cause) {
+    const error = cause instanceof CollectionError ? cause.message : "20층 식단을 저장하지 못했습니다. GitHub 연결과 설정을 확인하세요.";
+    record("sync", false, error);
+    return { error };
+  }
+}
+
+if (import.meta.main) {
+  const result = await collect(process.argv[2] || gh);
+  if (result.error) {
+    console.error(result.error);
+    process.exitCode = 1;
+  } else console.log(result.message);
+}
