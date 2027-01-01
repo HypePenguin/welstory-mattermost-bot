@@ -1,9 +1,16 @@
 """Run from the project root with .local/ocr/Scripts/python.exe -m unittest discover -s tests."""
 import unittest
+from unittest.mock import Mock, patch
 from datetime import date
 from xml.etree.ElementTree import Element
 from PIL import Image
 from scripts.android_menu import parse_cards, Problem, Reader, selected, meal_jpeg, photo_region
+from scripts.android_menu import internet_ready, PACKAGE, NETWORK, APP_NETWORK
+
+
+READY = ("Active default network: 100\n"
+         "  NetworkAgentInfo{network{100} ni{WIFI CONNECTED extra: } "
+         "Score(Policies : EVER_VALIDATED&IS_VALIDATED ; KeepConnected : 0)}")
 
 
 def button(text):
@@ -11,6 +18,37 @@ def button(text):
 
 
 class AndroidMenuTest(unittest.TestCase):
+    def test_only_active_validated_connection_counts(self):
+        self.assertTrue(internet_ready(READY))
+        self.assertFalse(internet_ready("Active default network: none"))
+        self.assertFalse(internet_ready(READY.replace("network: 100", "network: 101")))
+        self.assertFalse(internet_ready(READY.replace("&IS_VALIDATED", "")))
+        self.assertFalse(internet_ready(READY.replace("CONNECTED", "DISCONNECTED")))
+
+    @patch("scripts.android_menu.time.sleep")
+    def test_startup_waits_through_unstable_network(self, sleep):
+        reader = Reader("test")
+        reader.run = Mock(side_effect=["", READY, "", READY, READY])
+        reader.wait_for_internet()
+        self.assertEqual(reader.run.call_count, 5)
+        self.assertEqual(sleep.call_count, 4)
+
+    @patch("scripts.android_menu.time.sleep")
+    @patch("scripts.android_menu.time.monotonic", side_effect=[0, 1, 47])
+    def test_network_timeout_never_launches_app(self, clock, sleep):
+        reader = Reader("test")
+        reader.run = Mock(side_effect=["package:installed", "", "Active default network: none"])
+        with self.assertRaisesRegex(Problem, NETWORK):
+            reader.open()
+        self.assertEqual(reader.run.call_count, 3)
+
+    def test_network_dialog_does_not_report_login_error(self):
+        reader = Reader("test")
+        reader.foreground = Mock(return_value=True)
+        reader.run = Mock(return_value=f'<hierarchy><node package="{PACKAGE}" text="네트워크 연결상태를 확인해주세요" /></hierarchy>')
+        with self.assertRaisesRegex(Problem, APP_NETWORK):
+            reader.home()
+
     def test_detail_requires_matching_title_and_course(self):
         nodes = [button("메뉴 상세"), Element("node", {"class": "android.widget.TextView", "text": "A:한식"}),
                  Element("node", {"class": "android.widget.TextView", "text": "우동"}),

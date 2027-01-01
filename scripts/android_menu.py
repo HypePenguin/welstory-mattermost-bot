@@ -22,10 +22,22 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parents[1]
 LOGIN = "웰스토리플러스에서 로그인 후 멀티캠퍼스 홈을 열어 주세요."
 LAYOUT = "멀티캠퍼스 홈의 날짜와 점심 표시를 확인하세요. 팝업이 있으면 닫아 주세요."
+NETWORK = "에뮬레이터의 인터넷 연결을 확인하지 못했습니다. 연결 후 다시 수집하세요."
+APP_NETWORK = "웰스토리플러스에 네트워크 경고가 표시됐습니다. 앱에서 확인을 누른 뒤 다시 수집하세요."
 
 
 class Problem(Exception):
     pass
+
+
+def internet_ready(report):
+    # Only the active route counts. Android also lists past validation and standby networks.
+    active = re.search(r"Active default network:\s*(\d+)\b", report)
+    if not active:
+        return False
+    key = "NetworkAgentInfo{network{" + active[1] + "}"
+    return any(key in line and re.search(r"\bCONNECTED\b", line) and
+               re.search(r"\bIS_VALIDATED\b", line) for line in report.splitlines())
 
 
 def adb(*args, binary=False):
@@ -147,10 +159,23 @@ class Reader:
         output = self.run("shell", "dumpsys", "window", "displays")
         return any("mCurrentFocus=" in line and PACKAGE + "/" in line for line in output.splitlines())
 
+    def wait_for_internet(self, timeout=45):
+        # sys.boot_completed can precede the first usable network by several seconds.
+        deadline = time.monotonic() + timeout
+        ready = False
+        while time.monotonic() < deadline:
+            current = internet_ready(self.run("shell", "dumpsys", "connectivity"))
+            if current and ready:
+                return
+            ready = current
+            time.sleep(1)
+        raise Problem(NETWORK)
+
     def open(self):
         if not self.run("shell", "pm", "path", PACKAGE).startswith("package:"):
             raise Problem("에뮬레이터에 웰스토리플러스가 설치되어 있지 않습니다.")
         self.run("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        self.wait_for_internet()
         if not self.foreground():
             activity = self.run("shell", "cmd", "package", "resolve-activity", "--brief",
                                 "-a", "android.intent.action.MAIN", "-c",
@@ -169,6 +194,8 @@ class Reader:
             return []
         root = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>")+12])
         nodes = [n for n in root.iter("node") if n.get("package") == PACKAGE]
+        if any("네트워크연결상태를확인" in "".join(label(n).split()) for n in nodes):
+            raise Problem(APP_NETWORK)
         if any(n.get("password") == "true" or label(n) == "로그인" for n in nodes):
             raise Problem(LOGIN)
         return nodes
@@ -184,7 +211,7 @@ class Reader:
             if any(label(n) == "메뉴 상세" for n in nodes) and self.foreground():
                 self.run("shell", "input", "keyevent", "KEYCODE_BACK")
             time.sleep(.7)
-        raise Problem(LOGIN)
+        raise Problem(LAYOUT)
 
     def capture(self, node, title, course):
         x, y = center(node)
