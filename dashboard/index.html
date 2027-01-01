@@ -91,6 +91,9 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
   dialog .dish h3{font-size:17px}
   dialog .dish p{font-size:13px}
   .dialogFooter{position:sticky;bottom:0;justify-content:flex-end;padding:14px 24px;background:inherit;border-top:1px solid var(--line)}
+  .dateChoice{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px;font-weight:600}
+  #sendDate{max-width:100%;font-size:14px;color:var(--green)}
+  #confirm:disabled{cursor:not-allowed}
   #sendWarning{margin-top:15px;color:var(--orange);word-break:keep-all;font-size:13px}
   #sentAt{display:block;margin-top:9px}
   #sentAt:empty{display:none}
@@ -140,7 +143,7 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
   <div class="row toolbar">
     <div><h2 id="today">오늘의 운영 현황</h2><p class="hint">평일 08:30 20층 자동 수집 → 09:00 GitHub Actions → 점심봇테스트용</p></div>
     <div class="row actions"><button id="upload" aria-haspopup="dialog">10층 식단 올리기</button>
-      <button class="primary" id="send" disabled aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></svg>오늘 식단 MM 전송</button>
+      <button class="primary" id="send" disabled aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></svg>식단 MM 전송</button>
     </div>
   </div>
   <p id="notice" role="status"></p>
@@ -200,14 +203,18 @@ if(root.dataset.theme === 'auto') root.dataset.theme = matchMedia('(prefers-colo
 </dialog>
 <dialog id="confirmation" aria-labelledby="confirmTitle" aria-describedby="sendInfo sendWarning">
   <div class="dialogBody">
-    <h2 id="confirmTitle">오늘 식단을 전송할까요?</h2>
-    <p id="sendInfo" class="hint divider"></p>
+    <h2 id="confirmTitle">식단 MM 전송</h2>
+    <p id="sendInfo" class="hint">멀티캠퍼스 → 점심봇테스트용</p>
+    <div class="dateChoice divider">
+      <label for="sendDate">전송할 식단 날짜</label>
+      <select id="sendDate" autofocus></select>
+    </div>
     <div id="outgoing"></div>
-    <p id="sendWarning"></p>
+    <p id="sendWarning" role="status"></p>
   </div>
   <div class="row dialogFooter">
-    <button id="cancel" autofocus>취소</button>
-    <button class="primary" id="confirm">지금 전송</button>
+    <button id="cancel">취소</button>
+    <button class="primary" id="confirm" disabled>지금 전송</button>
   </div>
 </dialog>
 <script>
@@ -342,14 +349,63 @@ function notice(text,error=false){
 }
 let loading=false;
 const dialog=byId('confirmation');
-let draftId;
-dialog.onclose=()=>{draftId=undefined;};
+const sendDate=byId('sendDate'),confirmSend=byId('confirm');
+let draft,previewVersion=0;
+function clearPreview(){
+  previewVersion++;
+  draft=undefined;
+  confirmSend.disabled=true;
+  set('confirm','지금 전송');
+  byId('outgoing').replaceChildren();
+}
+async function previewSelected(){
+  clearPreview();
+  const date=sendDate.value,version=previewVersion;
+  if(!date){
+    set('sendWarning',sendDate.disabled?'전송할 식단이 없습니다. 식단을 먼저 등록하세요.':'날짜를 선택하면 전송할 메뉴와 사진을 확인할 수 있습니다.');
+    return;
+  }
+  sendDate.disabled=true;
+  set('sendWarning','선택한 날짜의 식단을 확인하고 있습니다…');
+  try{
+    const result=await api('preview-menu',null,date);
+    if(version!==previewVersion||!dialog.open||sendDate.value!==date)return;
+    if(result.error||!result.id||result.date!==date){
+      set('sendWarning',result.error||'날짜를 다시 선택하세요.');
+      return;
+    }
+    renderCards(byId('outgoing'),result.cards,result.source);
+    set('sendWarning',(result.testDate?'다른 날짜의 식단은 ‘싸밥 (테스트)’로 표시됩니다. ':'')+
+      '예약과 별개로 지금 한 번 게시합니다. 2분 안에 전송을 확정하세요.');
+    set('confirm',dayLabel(date)+' 전송');
+    draft={id:result.id,date};
+    confirmSend.disabled=false;
+  }catch{
+    if(version===previewVersion)set('sendWarning','식단 조회 실패 · GitHub 연결을 확인한 후 다시 선택하세요.');
+  }finally{
+    if(version===previewVersion)sendDate.disabled=false;
+  }
+}
+dialog.onclose=clearPreview;
 byId('cancel').onclick=()=>dialog.close();
-byId('send').onclick=()=>update('preview-today');
-byId('confirm').onclick=()=>{
-  const id=draftId;
+sendDate.onchange=previewSelected;
+byId('send').onclick=()=>{
+  if(loading||dialog.open||weekly.open)return;
+  const dates=data?.calendar.filter(day=>day.canSend).map(day=>day.date)??[];
+  const selected=byId('dates').value;
+  sendDate.replaceChildren(new Option(dates.length?'날짜 선택':'등록된 식단 없음',''),
+    ...dates.map(d=>new Option((d===data.today?'오늘 · ':'')+d.slice(0,4)+'년 '+dayLabel(d),d)));
+  sendDate.disabled=!dates.length;
+  sendDate.value=dates.includes(selected)?selected:'';
+  dialog.showModal();
+  return previewSelected();
+};
+confirmSend.onclick=()=>{
+  if(!draft||draft.date!==sendDate.value||confirmSend.disabled)return;
+  const selected=draft;
+  clearPreview();
   dialog.close();
-  if(id)update('send-today',id);
+  return update('send-menu',selected);
 };
 async function update(action='status',confirmation){
   if(loading||dialog.open||weekly.open)return;
@@ -357,7 +413,7 @@ async function update(action='status',confirmation){
   const buttons=document.querySelectorAll('main button, #refresh, #emulator');
   buttons.forEach(button=>button.disabled=true);
   const names={emulator:'20층 식단을 가져와 음식 사진을 공개 GitHub에 저장합니다. 완료될 때까지 가상 기기 화면을 그대로 두세요.',refresh:'상태 갱신 중…',
-    'preview-today':'저장된 오늘 식단을 확인하고 있습니다…','send-today':'Mattermost에 전송 중…'};
+    'send-menu':'Mattermost에 전송 중…'};
   if(action==='emulator'){
     set('startLabel','식단 가져오는 중…');
     set('collectLabel','수집 중…');
@@ -367,22 +423,9 @@ async function update(action='status',confirmation){
   }
   if(names[action])notice(names[action]);
   try{
-    if(action==='preview-today'){
+    if(action==='send-menu'){
       try{
-        const draft=await api(action);
-        if(draft.error){notice(draft.error,true);return;}
-        draftId=draft.id;
-        set('sendInfo',dayLabel(draft.date)+' · '+draft.restaurant+' → Mattermost 점심봇테스트용');
-        renderCards(byId('outgoing'),draft.cards,draft.source);
-        const warning='예약과 별도로 한 번 게시합니다. 이미 올라온 글이 있는지 확인하세요.';
-        set('sendWarning',warning+' 2분 안에 전송을 확정하세요.');
-        notice('');
-        dialog.showModal();
-      }catch{notice('오늘 식단 조회 실패 · GitHub 연결과 식당 설정을 확인하세요.',true);}
-      return;
-    }else if(action==='send-today'){
-      try{
-        const result=await api(action,confirmation);
+        const result=await api(action,confirmation.id,confirmation.date);
         notice(result.error||result.message,Boolean(result.error));
       }catch{notice('전송 결과를 확인할 수 없습니다. 다시 보내기 전에 채널을 확인하세요.',true);}
     }else if(action==='emulator'){

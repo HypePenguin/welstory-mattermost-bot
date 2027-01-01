@@ -42,17 +42,16 @@ async function body(req: IncomingMessage, limit: number) {
   return Buffer.concat(chunks);
 }
 
-async function previewToday() {
-  const date = seoulDate();
+async function previewMenu(date: string) {
   sender.discard();
+  if (!/^\d{8}$/.test(date)) return { error: "식단 날짜를 선택하세요." };
   const settings = parseEnv(readFileSync(".env", "utf8"));
   const remote = await github("actions/variables?per_page=100");
   const values = Object.fromEntries(remote.variables.map(({ name, value }: { name: string; value: string }) => [name, value]));
   if (settings.WELSTORY_RESTAURANT_ID?.trim() !== multicampus || values.WELSTORY_RESTAURANT_ID !== multicampus) {
     return { error: "멀티캠퍼스 식당 설정을 확인하세요." };
   }
-  const menus = values.LUNCH_MENU_CACHE && readSnapshot(values.LUNCH_MENU_CACHE).days[date];
-  if (!menus) return { error: "오늘의 20층 자료가 없습니다. 에뮬레이터를 실행해 주세요." };
+  const menus = values.LUNCH_MENU_CACHE ? readSnapshot(values.LUNCH_MENU_CACHE).days[date] ?? [] : [];
   const current = readSaved(values[variable]);
   const extra = lunch10(date, multicampus, current);
   try {
@@ -110,6 +109,7 @@ async function status() {
   const { dates, confirmed } = floor10Calendar(today, welstoryDates, restaurant, current);
   const calendar = dates.map(date => ({
     date, source: sourceFor(current, date),
+    canSend: Boolean(days[date]?.length || (values[variable] && lunch10(date, restaurant, current))),
     hasSnapshot: Object.hasOwn(days, date),
     cards: formatLunchMessage(date, days[date] ?? [], lunch10(date, restaurant, current)).attachments,
   }));
@@ -159,7 +159,7 @@ const server = createServer(async (req, res) => {
       return void res.end(JSON.stringify(await status()));
     }
     const confirmation = req.headers["x-lunch-confirm"];
-    if (!["/emulator", "/preview-today", "/send-today", "/ocr", "/save-week"].includes(req.url ?? "")) {
+    if (!["/emulator", "/preview-menu", "/send-menu", "/ocr", "/save-week"].includes(req.url ?? "")) {
       return void res.writeHead(404).end();
     }
     if (busy) return void res.writeHead(409).end();
@@ -180,10 +180,10 @@ const server = createServer(async (req, res) => {
       } else if (req.url === "/emulator") {
         sender.discard();
         res.end(JSON.stringify(await collect()));
-      } else if (req.url === "/preview-today") {
-        res.end(JSON.stringify(await previewToday()));
-      } else if (req.url === "/send-today") {
-        const result = await sender.send(typeof confirmation === "string" ? confirmation : "");
+      } else if (req.url === "/preview-menu") {
+        res.end(JSON.stringify(await previewMenu((await body(req, 32)).toString("utf8"))));
+      } else if (req.url === "/send-menu") {
+        const result = await sender.send(typeof confirmation === "string" ? confirmation : "", (await body(req, 32)).toString("utf8"));
         if (result.message) {
           try { record("manual", true, result.message); }
           catch { result.message += " 로컬 기록을 저장하지 못했습니다."; }
